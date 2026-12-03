@@ -7,6 +7,7 @@ import {
   PUNCH_SCORE_MAX,
   findRegistrant,
   json,
+  mergeRoster,
   normalizePlayerId,
   personKey,
   punchDisplayName,
@@ -15,6 +16,7 @@ import {
   readRoster,
   uniqueByPerson,
   splitLegalAndNick,
+  syncEntriesFromRoster,
   writeRoster,
   type PunchBoard,
   type PunchEntry,
@@ -99,7 +101,7 @@ function parseRegistrant(raw: Partial<PunchRegistrant>): PunchRegistrant | null 
     schoolOther: school === "OTHER" ? clip(raw.schoolOther, 40) : "",
     department: clip(raw.department, 40),
     gender,
-    contact: clip(raw.contact, 80),
+    contact: clip(raw.contact, 120),
   };
 }
 
@@ -298,26 +300,37 @@ export async function onRequestPost(context: PagesContext) {
     return authedJson(request, { ok: true, ready: true, mailed, ...snapshot() });
   }
 
-  if (action === "replaceRoster") {
+  if (action === "replaceRoster" || action === "mergeRoster") {
     if (!Array.isArray(payload.roster)) {
       return authedJson(request, { error: "invalid_roster" }, 400);
     }
-    const nextRoster: PunchRegistrant[] = [];
+    const incoming: PunchRegistrant[] = [];
     for (const raw of payload.roster) {
       const parsed = parseRegistrant(raw);
-      if (parsed) nextRoster.push(parsed);
+      if (parsed) incoming.push(parsed);
     }
-    const byId = new Map(nextRoster.map((row) => [row.id, row]));
-    roster = [...byId.values()];
+    if (incoming.length === 0) {
+      return authedJson(request, { error: "empty_roster", ...snapshot() }, 400);
+    }
+    const added = incoming.filter((row) => !roster.some((person) => person.id === row.id)).length;
+    roster = mergeRoster(roster, incoming);
     await writeRoster(env, roster);
-    board.entries = [];
-    board.cue = null;
-    board.updatedAt = now;
-    board.version += 1;
-    await env.CHUMEI_VOTES.put(BOARD_KEY, JSON.stringify(board));
-    await pushBoardHistory(env, board);
-    await purgePublicBoardCache();
-    return authedJson(request, { ok: true, ready: true, ...snapshot() });
+    const synced = syncEntriesFromRoster(board.entries, roster);
+    if (synced.changed) {
+      board.entries = synced.entries;
+      board.updatedAt = now;
+      board.version += 1;
+      await env.CHUMEI_VOTES.put(BOARD_KEY, JSON.stringify(board));
+      await purgePublicBoardCache();
+    }
+    return authedJson(request, {
+      ok: true,
+      ready: true,
+      imported: incoming.length,
+      added,
+      rosterCount: roster.length,
+      ...snapshot(),
+    });
   }
 
   if (action === "cue") {

@@ -38,9 +38,9 @@ Pages 站點掛在 `https://…/chumei/`，路徑前綴由 Next 設定處理。*
 ### 目錄結構（重點）
 
 ```text
-assets/                 # 設計原稿（不上線）
-├─ brand/
-└─ punchboard/          # 獎狀底圖、像素素材來源
+assets/                 # 設計原稿（不上線），見 assets/README.md
+├─ partners/            # Whoscall logo／icon 原檔
+└─ punchboard/          # 獎狀底圖、開扁標準字、像素 SVG
 functions/              # Cloudflare Pages Functions（拳擊機／投票／站台開關）
 public/images/
 ├─ activities/ gallery/ brand/ partners/ path-vote/ side/

@@ -26,6 +26,12 @@
 .tmp-fav/
 .wrangler/
 
+# accidental dumps at repo root — originals belong in assets/
+/*.png
+/*.jpg
+/*.jpeg
+/*.webp
+
 # debug
 npm-debug.log*
 yarn-debug.log*

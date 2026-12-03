@@ -324,7 +324,13 @@ export function PunchboardAdmin() {
       setError("登入已過期，請再登入一次。");
       return false;
     }
-    const data = (await res.json()) as AdminState & { mailed?: string; error?: string };
+    const data = (await res.json()) as AdminState & {
+      mailed?: string;
+      error?: string;
+      imported?: number;
+      added?: number;
+      rosterCount?: number;
+    };
     if (!res.ok) {
       if (data.error === "not_registered") {
         setError("這個 ID 還沒在報名名單裡，請先登錄報名資料。");
@@ -334,6 +340,8 @@ export function PunchboardAdmin() {
         setError("報名資料不完整。ID、本名、學校、性別都要填。");
       } else if (data.error === "unknown_player") {
         setError("榜上沒有這位，無法播上場動畫。");
+      } else if (data.error === "empty_roster") {
+        setError("沒有可匯入的列。空白貼上不會清掉現有名單。");
       } else {
         setError("儲存失敗，請再試一次。");
       }
@@ -345,7 +353,13 @@ export function PunchboardAdmin() {
       entries: data.entries ?? [],
       roster: data.roster ?? [],
     });
-    if (data.mailed === "sent") {
+    if (typeof data.imported === "number") {
+      const added = Number(data.added) || 0;
+      const total = Number(data.rosterCount) || (data.roster ?? []).length;
+      setNotice(
+        `已合併 ${data.imported} 筆（新增 ${added} 人），名單共 ${total} 人。舊資料與分數都還在。`,
+      );
+    } else if (data.mailed === "sent") {
       setNotice("已更新，並把前 10 名寄到 chu.mei.committee+punchboard@gmail.com。");
     } else if (data.mailed === "unchanged") {
       setNotice("已更新。前 10 名沒變，未重寄信。");
@@ -648,7 +662,7 @@ export function PunchboardAdmin() {
           存進報名名單
         </button>
         <label className="block text-[12px]" htmlFor="roster-paste">
-          一次貼上（可含表頭：ID 姓名 暱稱 就讀學校 參賽組別 聯絡電話 電子郵件地址）
+          一次貼上（可含表頭：ID 姓名 暱稱 就讀學校 參賽組別 聯絡電話 電子郵件地址）。依 ID 合併，舊名單與分數會留著。
         </label>
         <textarea
           id="roster-paste"
@@ -662,22 +676,19 @@ export function PunchboardAdmin() {
           className={btnGhost}
           onClick={() => {
             const parsed = parseRosterPaste(rosterText);
+            if (parsed.length === 0) {
+              setNotice("沒有可匯入的列。空白貼上不會清掉現有名單。");
+              return;
+            }
             void postAction({
-              action: "replaceRoster",
+              action: "mergeRoster",
               roster: parsed,
             }).then((ok) => {
-              if (ok) {
-                setRosterText("");
-                setNotice(
-                  parsed.length === 0
-                    ? "已清空報名名單與分數。"
-                    : `已取代成 ${parsed.length} 筆報名，舊名單與分數已清空。`,
-                );
-              }
+              if (ok) setRosterText("");
             });
           }}
         >
-          匯入貼上的名單
+          合併進報名名單
         </button>
         <p className="text-[12px] text-white/55">目前報名 {board.roster.length} 人。</p>
       </form>
@@ -1069,7 +1080,7 @@ function parseRosterPaste(text: string): PunchRegistrant[] {
       schoolOther: school.other,
       department: picked.department,
       gender,
-      contact: picked.contact.slice(0, 80),
+      contact: picked.contact.slice(0, 120),
     });
   }
   return rows;

@@ -210,7 +210,6 @@ export async function readBoard(
     board.updatedAt = new Date().toISOString();
     board.version += 1;
     await env.CHUMEI_VOTES.put(BOARD_KEY, JSON.stringify(board));
-    if (resetScores) await writeRoster(env, []);
     await purgePublicBoardCache();
   }
   return { ready: true, board };
@@ -244,30 +243,43 @@ function isRegistrant(value: unknown): value is PunchRegistrant {
   );
 }
 
+function rosterListFromRaw(raw: string): unknown[] {
+  const parsed = JSON.parse(raw) as unknown;
+  if (Array.isArray(parsed)) return parsed;
+  if (parsed && typeof parsed === "object") {
+    const people = (parsed as { people?: unknown }).people;
+    if (Array.isArray(people)) return people;
+  }
+  return [];
+}
+
+function normalizeRegistrant(item: PunchRegistrant): PunchRegistrant {
+  const id = normalizePlayerId(item.id);
+  const names = splitLegalAndNick(String(item.legalName), rawNickname(item));
+  return {
+    id,
+    legalName: names.legalName,
+    nickname: names.nickname,
+    nameMode: item.nameMode === "nick" ? "nick" : "legal",
+    school: item.school,
+    schoolOther: item.school === "OTHER" ? String(item.schoolOther ?? "").trim().slice(0, 40) : "",
+    department: String(item.department ?? "").trim().slice(0, 40),
+    gender: item.gender,
+    contact: String(item.contact ?? "").trim().slice(0, 120),
+  };
+}
+
 export async function readRoster(env: PunchEnv): Promise<PunchRegistrant[]> {
   if (!env.CHUMEI_VOTES) return [];
   const raw = await env.CHUMEI_VOTES.get(ROSTER_KEY);
   if (!raw) return [];
   try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
     const byId = new Map<string, PunchRegistrant>();
-    for (const item of parsed) {
+    for (const item of rosterListFromRaw(raw)) {
       if (!isRegistrant(item)) continue;
-      const id = normalizePlayerId(item.id);
-      if (!id) continue;
-      const names = splitLegalAndNick(String(item.legalName), rawNickname(item));
-      byId.set(id, {
-        id,
-        legalName: names.legalName,
-        nickname: names.nickname,
-        nameMode: item.nameMode === "nick" ? "nick" : "legal",
-        school: item.school,
-        schoolOther: item.school === "OTHER" ? String(item.schoolOther ?? "").trim().slice(0, 40) : "",
-        department: String(item.department ?? "").trim().slice(0, 40),
-        gender: item.gender,
-        contact: String(item.contact ?? "").trim().slice(0, 80),
-      });
+      const next = normalizeRegistrant(item);
+      if (!next.id) continue;
+      byId.set(next.id, next);
     }
     return [...byId.values()];
   } catch {
@@ -275,9 +287,77 @@ export async function readRoster(env: PunchEnv): Promise<PunchRegistrant[]> {
   }
 }
 
+export function mergeRoster(
+  current: PunchRegistrant[],
+  incoming: PunchRegistrant[],
+): PunchRegistrant[] {
+  const byId = new Map(current.map((row) => [row.id, row]));
+  for (const row of incoming) {
+    const prev = byId.get(row.id);
+    if (!prev) {
+      byId.set(row.id, row);
+      continue;
+    }
+    byId.set(row.id, {
+      ...row,
+      nickname: row.nickname.trim() || prev.nickname,
+      department: row.department.trim() || prev.department,
+      contact: row.contact.trim() || prev.contact,
+      schoolOther:
+        row.school === "OTHER" ? row.schoolOther?.trim() || prev.schoolOther || "" : "",
+      nameMode: prev.nameMode,
+    });
+  }
+  return [...byId.values()];
+}
+
+export function syncEntriesFromRoster(entries: PunchEntry[], roster: PunchRegistrant[]) {
+  const byId = new Map(roster.map((row) => [row.id, row]));
+  let changed = false;
+  const next = entries.map((entry) => {
+    const person = byId.get(normalizePlayerId(entry.id));
+    if (!person) return entry;
+    const mode = entry.nameMode === "nick" && person.nickname.trim() ? "nick" : "legal";
+    const name = punchDisplayName({ ...person, nameMode: mode });
+    if (
+      entry.legalName === person.legalName &&
+      entry.nickname === person.nickname &&
+      entry.nameMode === mode &&
+      entry.name === name &&
+      entry.school === person.school &&
+      (entry.schoolOther ?? "") === (person.schoolOther ?? "") &&
+      entry.department === person.department &&
+      entry.gender === person.gender
+    ) {
+      return entry;
+    }
+    changed = true;
+    return {
+      ...entry,
+      legalName: person.legalName,
+      nickname: person.nickname,
+      nameMode: mode,
+      name,
+      school: person.school,
+      schoolOther: person.schoolOther ?? "",
+      department: person.department,
+      gender: person.gender,
+    };
+  });
+  return { entries: next, changed };
+}
+
 export async function writeRoster(env: PunchEnv, roster: PunchRegistrant[]) {
   if (!env.CHUMEI_VOTES) return;
-  await env.CHUMEI_VOTES.put(ROSTER_KEY, JSON.stringify(roster));
+  await env.CHUMEI_VOTES.put(
+    ROSTER_KEY,
+    JSON.stringify({
+      v: 1,
+      updatedAt: new Date().toISOString(),
+      count: roster.length,
+      people: roster,
+    }),
+  );
 }
 
 export function findRegistrant(roster: PunchRegistrant[], id: string) {
