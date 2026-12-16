@@ -228,6 +228,8 @@ export function PathVote({ headingLevel = "h2" }: { headingLevel?: "h1" | "h2" }
     }
   }
 
+  // Light up the tapped side at once; a failed vote falls back to the saved choice.
+  const shown = pendingChoice ?? choice;
   const status = pendingChoice
     ? `正在送出${PATH_OPTIONS[pendingChoice].name}的投票…`
     : notice || (choice ? `你投給${PATH_OPTIONS[choice].name}，可以隨時改票。` : "");
@@ -244,7 +246,7 @@ export function PathVote({ headingLevel = "h2" }: { headingLevel?: "h1" | "h2" }
         <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr]">
           <ChoiceCard
             side="qingjiao"
-            selected={choice === "qingjiao"}
+            selected={shown === "qingjiao"}
             picked={picked === "qingjiao"}
             busy={!hydrated || pendingChoice !== null}
             onPick={() => pick("qingjiao")}
@@ -252,7 +254,7 @@ export function PathVote({ headingLevel = "h2" }: { headingLevel?: "h1" | "h2" }
           <Versus />
           <ChoiceCard
             side="jiaoqing"
-            selected={choice === "jiaoqing"}
+            selected={shown === "jiaoqing"}
             picked={picked === "jiaoqing"}
             busy={!hydrated || pendingChoice !== null}
             onPick={() => pick("jiaoqing")}

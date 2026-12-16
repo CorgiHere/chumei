@@ -15,6 +15,7 @@ type ListedKey = { name: string; metadata?: { choice?: string } | null };
 type Env = {
   CHUMEI_VOTES?: {
     get(key: string): Promise<string | null>;
+    get(keys: string[]): Promise<Map<string, string | null>>;
     getWithMetadata(
       key: string,
     ): Promise<{ value: string | null; metadata: Partial<VoterMeta> | null }>;
@@ -36,6 +37,7 @@ type Store = NonNullable<Env["CHUMEI_VOTES"]>;
 type PagesContext = {
   request: Request;
   env: Env;
+  waitUntil: (work: Promise<unknown>) => void;
 };
 
 const TALLY_KEY = "counts-v4";
@@ -46,6 +48,9 @@ const LEGACY_PREFIX = "voter-v3:";
 const REPLACED = "replaced";
 const ACTIVITY = "path-vote";
 const DAILY_WRITE_LIMIT = 10;
+
+/** The most keys the database returns in one read. */
+const BULK_READ = 100;
 
 const RECOUNT_GAP_MS = 2 * 60 * 1000;
 const SETTLE_MS = 60 * 1000;
@@ -100,42 +105,41 @@ async function countVoters(store: Store): Promise<Counts> {
     let cursor: string | undefined;
     do {
       const page = await store.list({ prefix, cursor });
-      const choices = await Promise.all(
-        // Records written before metadata existed need a read of their value.
-        page.keys.map((key) => key.metadata?.choice ?? store.get(key.name)),
-      );
-      for (const choice of choices) if (isChoice(choice)) counts[choice] += 1;
+      const unread: string[] = [];
+      for (const { name, metadata } of page.keys) {
+        if (isChoice(metadata?.choice)) counts[metadata.choice] += 1;
+        else if (!metadata) unread.push(name);
+      }
+      // Records written before metadata existed need a read of their value.
+      for (let i = 0; i < unread.length; i += BULK_READ) {
+        const values = await store.get(unread.slice(i, i + BULK_READ));
+        for (const value of values.values()) if (isChoice(value)) counts[value] += 1;
+      }
       cursor = page.list_complete ? undefined : page.cursor;
     } while (cursor);
   }
   return counts;
 }
 
-function needsRecount(tally: Tally | null, now: number) {
-  if (!tally) return true;
+function needsRecount(tally: Tally, now: number) {
   const age = now - tally.countedAt;
   return age > RECOUNT_MAX_AGE_MS || (tally.dirty && age > RECOUNT_GAP_MS);
 }
 
-async function currentTally(store: Store): Promise<Tally> {
-  const now = Date.now();
-  const tally = await readTally(store);
-  if (tally && !needsRecount(tally, now)) return tally;
-  try {
-    const votedAt = tally?.votedAt ?? 0;
-    const next: Tally = {
-      ...(await countVoters(store)),
-      countedAt: now,
-      votedAt,
-      // KV listings lag by up to a minute, so a very recent vote needs one more pass.
-      dirty: now - votedAt < SETTLE_MS,
-    };
-    await store.put(TALLY_KEY, JSON.stringify(next));
-    return next;
-  } catch (error) {
-    if (tally) return tally;
-    throw error;
-  }
+async function recount(store: Store): Promise<Tally> {
+  const startedAt = Date.now();
+  const counts = await countVoters(store);
+  // A vote may have arrived while counting, and listings lag by up to a minute: check again later.
+  const votedAt = (await readTally(store))?.votedAt ?? 0;
+  const tally: Tally = {
+    ...counts,
+    countedAt: startedAt,
+    votedAt,
+    dirty: startedAt - votedAt < SETTLE_MS,
+  };
+  await store.put(TALLY_KEY, JSON.stringify(tally));
+  await purgePublicCache();
+  return tally;
 }
 
 async function purgePublicCache() {
@@ -160,7 +164,12 @@ export async function onRequestGet(context: PagesContext) {
   if (cached) return json(request, await cached.json());
 
   try {
-    const body = { ...publicCounts(await currentTally(store)), ready: true };
+    const stored = await readTally(store);
+    // Nobody waits for a recount: show the stored totals now and correct them in the background.
+    if (stored && needsRecount(stored, Date.now())) {
+      context.waitUntil(recount(store).catch(() => undefined));
+    }
+    const body = { ...publicCounts(stored ?? (await recount(store))), ready: true };
     await caches.default
       .put(
         cacheKey,
@@ -210,7 +219,7 @@ export async function onRequestPost(context: PagesContext) {
 
     const key = `${ACCOUNT_PREFIX}${account}`;
     const [tally, record, byBrowser] = await Promise.all([
-      currentTally(store),
+      readTally(store).then((stored) => stored ?? recount(store)),
       store.getWithMetadata(key),
       legacyId ? store.get(`${LEGACY_PREFIX}${legacyId}`) : null,
     ]);
@@ -226,37 +235,33 @@ export async function onRequestPost(context: PagesContext) {
       return json(request, { error: "rate_limited", you: previous }, 429);
     }
 
-    // Retire the browser's old vote before saving the new one, so a failure here can simply be retried.
-    if (replaced) {
-      await store.put(`${LEGACY_PREFIX}${legacyId}`, REPLACED, { metadata: { choice: REPLACED } });
-    }
-    // The voter record goes before the total: once it is saved, a recount can always recover the vote.
-    await store.put(key, choice, { metadata: { choice, day, writes: writes + 1 } });
+    // Only what the visitor must be sure of is awaited. If any write fails they retry the whole vote,
+    // which is safe: every record is keyed by account or browser, so nothing is counted twice.
+    const [newSession] = await Promise.all([
+      credential ? startSession(store, ACTIVITY, account) : undefined,
+      store.put(key, choice, { metadata: { choice, day, writes: writes + 1 } }),
+      replaced
+        ? store.put(`${LEGACY_PREFIX}${legacyId}`, REPLACED, { metadata: { choice: REPLACED } })
+        : undefined,
+    ]);
 
     let counts: Counts = tally;
     if (previous !== choice || replaced) {
-      const next: Tally = {
-        ...((await readTally(store)) ?? tally),
-        votedAt: Date.now(),
-        dirty: true,
-      };
+      const next: Tally = { ...tally, votedAt: Date.now(), dirty: true };
       for (const old of [previous, replaced]) {
         if (old) next[old] = Math.max(0, next[old] - 1);
       }
       next[choice] += 1;
       counts = next;
-      try {
-        await store.put(TALLY_KEY, JSON.stringify(next));
-      } catch {
-        /* Simultaneous writes can be refused; the next recount includes this vote. */
-      }
-      await purgePublicCache();
+      // A refused write is fine: the voter record is saved, so the next recount includes this vote.
+      context.waitUntil(
+        store
+          .put(TALLY_KEY, JSON.stringify(next))
+          .catch(() => undefined)
+          .then(purgePublicCache),
+      );
     }
 
-    // The vote is already saved; without a session the visitor just signs in again next time.
-    const newSession = credential
-      ? await startSession(store, ACTIVITY, account).catch(() => undefined)
-      : undefined;
     return json(request, {
       ...publicCounts(counts),
       ready: true,

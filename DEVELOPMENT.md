@@ -244,3 +244,4 @@ Push `main` 後 Actions 會同時部署 GitHub Pages（`deploy.yml`）與 Cloudf
 | 2026-12-16 | Google 登入抽成共用：前端 `GoogleSignIn`、後端 `accountIdFor(活動名稱, credential)`（同一人在各活動代碼不同；有紀錄後活動名稱不可改）。新增 `/privacy/`。Google Cloud 專案 `chumei`，發布前需上線隱私權頁。線上活動成績尚未實作，分數須由後端驗證 |
 | 2026-12-16 | 投過舊票的瀏覽器不再鎖住；用 Google 登入再投時，新票取代該瀏覽器的舊票（`voter-v3:` 標為 `replaced`），總數不重複 |
 | 2026-12-16 | 小徑投票可改票：一個帳號一票，登入後以工作階段（KV `session-v1:path-vote:`，只存雜湊，180 天）免重登改票；每帳號每日寫入上限 10 次；可登出 |
+| 2026-12-16 | 投票加速：重新計票移到背景並改批次讀取，寫入同時進行，點選後立即亮起 |
