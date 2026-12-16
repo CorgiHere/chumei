@@ -75,7 +75,39 @@ async function verifyGoogleIdToken(
 export async function accountIdFor(activity: string, credential: string): Promise<string | null> {
   const sub = await verifyGoogleIdToken(credential, GOOGLE_CLIENT_ID);
   if (!sub) return null;
-  const data = new TextEncoder().encode(`chumei-${activity}:${sub}`);
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
-  return [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  return sha256Hex(`chumei-${activity}:${sub}`);
+}
+
+async function sha256Hex(text: string) {
+  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))));
+}
+
+function hex(data: Uint8Array) {
+  return [...data].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+type SessionStore = {
+  get(key: string): Promise<string | null>;
+  put(key: string, value: string, options: { expirationTtl: number }): Promise<void>;
+};
+
+const SESSION_TTL_SEC = 180 * 24 * 60 * 60;
+
+/** Only the token's hash is stored, so reading the database does not let anyone act as a visitor. */
+async function sessionKey(activity: string, token: string) {
+  return `session-v1:${activity}:${await sha256Hex(token)}`;
+}
+
+/** Lets this browser act for the account again, in this activity only, without another sign-in. */
+export async function startSession(store: SessionStore, activity: string, accountId: string) {
+  const token = hex(crypto.getRandomValues(new Uint8Array(32)));
+  await store.put(await sessionKey(activity, token), accountId, {
+    expirationTtl: SESSION_TTL_SEC,
+  });
+  return token;
+}
+
+export async function accountIdFromSession(store: SessionStore, activity: string, token: string) {
+  if (!/^[0-9a-f]{64}$/.test(token)) return null;
+  return store.get(await sessionKey(activity, token));
 }

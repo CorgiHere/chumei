@@ -6,7 +6,9 @@ export type PathVoteCounts = {
   ready: boolean;
 };
 
-export const PATH_VOTE_STORAGE_KEY = "chumei-path-vote-v3";
+/** v4: set only after a Google vote. The v3 value came from votes without sign-in and is ignored. */
+export const PATH_VOTE_STORAGE_KEY = "chumei-path-vote-v4";
+export const PATH_VOTE_SESSION_KEY = "chumei-path-session-v1";
 export const PATH_VOTE_VOTER_KEY = "chumei-path-voter-v3";
 export const PATH_VOTE_COOKIE = "chumei-path-voter-v3";
 
@@ -36,6 +38,20 @@ export function readStoredChoice(): PathChoice | null {
 
 export function storeChoice(choice: PathChoice) {
   window.localStorage.setItem(PATH_VOTE_STORAGE_KEY, choice);
+}
+
+/** Issued by the server after a Google sign-in; lets this browser change its vote later. */
+export function readSession(): string {
+  return window.localStorage.getItem(PATH_VOTE_SESSION_KEY) ?? "";
+}
+
+export function storeSession(session: string) {
+  window.localStorage.setItem(PATH_VOTE_SESSION_KEY, session);
+}
+
+export function clearSignIn() {
+  window.localStorage.removeItem(PATH_VOTE_SESSION_KEY);
+  window.localStorage.removeItem(PATH_VOTE_STORAGE_KEY);
 }
 
 /** Id given to browsers that voted before Google sign-in; new visitors have none. */

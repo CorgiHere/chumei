@@ -242,3 +242,5 @@ Push `main` 後 Actions 會同時部署 GitHub Pages（`deploy.yml`）與 Cloudf
 | 2026-12-16 | 小徑投票改以每人紀錄（KV `voter-v3:`）重新計票，補回漏算票數；前端改 20 秒查詢、邊緣快取 10 秒、IP 紀錄 2 天到期；賽程頁固定台北時間；開扁與歷屆頁改為賽後文字 |
 | 2026-12-16 | 小徑投票改用 Google 登入：每個帳號一票、投出不能改、不再記錄 IP。KV `voter-g1:` 只存帳號雜湊；舊票 `voter-v3:` 保留累計。登入設定在 `src/lib/google-auth.ts` |
 | 2026-12-16 | Google 登入抽成共用：前端 `GoogleSignIn`、後端 `accountIdFor(活動名稱, credential)`（同一人在各活動代碼不同；有紀錄後活動名稱不可改）。新增 `/privacy/`。Google Cloud 專案 `chumei`，發布前需上線隱私權頁。線上活動成績尚未實作，分數須由後端驗證 |
+| 2026-12-16 | 投過舊票的瀏覽器不再鎖住；用 Google 登入再投時，新票取代該瀏覽器的舊票（`voter-v3:` 標為 `replaced`），總數不重複 |
+| 2026-12-16 | 小徑投票可改票：一個帳號一票，登入後以工作階段（KV `session-v1:path-vote:`，只存雜湊，180 天）免重登改票；每帳號每日寫入上限 10 次；可登出 |

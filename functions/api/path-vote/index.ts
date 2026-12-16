@@ -1,5 +1,5 @@
 import type { PathChoice as Choice } from "../../../src/lib/path-vote";
-import { accountIdFor } from "../_google-auth";
+import { accountIdFor, accountIdFromSession, startSession } from "../_google-auth";
 import { corsOrigin } from "../punchboard/_shared";
 
 type Counts = Record<Choice, number>;
@@ -7,15 +7,21 @@ type Counts = Record<Choice, number>;
 /** `dirty` means votes arrived since the last full recount, so the totals may be slightly off. */
 type Tally = Counts & { countedAt: number; votedAt: number; dirty: boolean };
 
+/** `day` and `writes` limit how often one account can write; the free database allows few writes a day. */
+type VoterMeta = { choice: Choice | typeof REPLACED; day?: string; writes?: number };
+
 type ListedKey = { name: string; metadata?: { choice?: string } | null };
 
 type Env = {
   CHUMEI_VOTES?: {
     get(key: string): Promise<string | null>;
+    getWithMetadata(
+      key: string,
+    ): Promise<{ value: string | null; metadata: Partial<VoterMeta> | null }>;
     put(
       key: string,
       value: string,
-      options?: { metadata?: { choice: Choice } },
+      options?: { metadata?: VoterMeta; expirationTtl?: number },
     ): Promise<void>;
     list(options: { prefix: string; cursor?: string }): Promise<{
       keys: ListedKey[];
@@ -35,8 +41,11 @@ type PagesContext = {
 const TALLY_KEY = "counts-v4";
 /** One record per Google account, keyed by a hash so no account id, name or email is stored. */
 const ACCOUNT_PREFIX = "voter-g1:";
-/** Votes cast per browser before Google sign-in. Still counted, never written again. */
+/** Votes cast per browser before Google sign-in. Counted until that browser votes with an account. */
 const LEGACY_PREFIX = "voter-v3:";
+const REPLACED = "replaced";
+const ACTIVITY = "path-vote";
+const DAILY_WRITE_LIMIT = 10;
 
 const RECOUNT_GAP_MS = 2 * 60 * 1000;
 const SETTLE_MS = 60 * 1000;
@@ -174,7 +183,12 @@ export async function onRequestPost(context: PagesContext) {
   const store = env.CHUMEI_VOTES;
   if (!store) return json(request, { ready: false }, 503);
 
-  let payload: { choice?: unknown; credential?: unknown; voter?: unknown } | null = {};
+  let payload: {
+    choice?: unknown;
+    credential?: unknown;
+    session?: unknown;
+    voter?: unknown;
+  } | null = {};
   try {
     payload = (await request.json()) as typeof payload;
   } catch {
@@ -182,46 +196,73 @@ export async function onRequestPost(context: PagesContext) {
   }
 
   const choice = payload?.choice;
-  const credential = payload?.credential;
+  const credential = typeof payload?.credential === "string" ? payload.credential : "";
+  const session = typeof payload?.session === "string" ? payload.session : "";
   const legacyId = typeof payload?.voter === "string" ? payload.voter.slice(0, 80) : "";
   if (!isChoice(choice)) return json(request, { error: "invalid_choice" }, 400);
-  if (typeof credential !== "string" || !credential) {
-    return json(request, { error: "login_required" }, 401);
-  }
+  if (!credential && !session) return json(request, { error: "login_required" }, 401);
 
   try {
-    const account = await accountIdFor("path-vote", credential);
+    const account = credential
+      ? await accountIdFor(ACTIVITY, credential)
+      : await accountIdFromSession(store, ACTIVITY, session);
     if (!account) return json(request, { error: "login_invalid" }, 401);
 
     const key = `${ACCOUNT_PREFIX}${account}`;
-    const [tally, byAccount, byBrowser] = await Promise.all([
+    const [tally, record, byBrowser] = await Promise.all([
       currentTally(store),
-      store.get(key),
+      store.getWithMetadata(key),
       legacyId ? store.get(`${LEGACY_PREFIX}${legacyId}`) : null,
     ]);
-    const previous = [byAccount, byBrowser].find(isChoice);
-    if (previous) {
-      return json(request, {
-        ...publicCounts(tally),
-        ready: true,
-        you: previous,
-        alreadyVoted: true,
-      });
+    const previous = isChoice(record.value) ? record.value : null;
+    const replaced = isChoice(byBrowser) ? byBrowser : null;
+    if (!credential && previous === choice && !replaced) {
+      return json(request, { ...publicCounts(tally), ready: true, you: choice });
     }
 
-    // The voter record goes first: once it is saved, a recount can always recover the vote.
-    await store.put(key, choice, { metadata: { choice } });
-
-    const latest = (await readTally(store)) ?? tally;
-    const next: Tally = { ...latest, votedAt: Date.now(), dirty: true };
-    next[choice] += 1;
-    try {
-      await store.put(TALLY_KEY, JSON.stringify(next));
-    } catch {
-      /* Simultaneous writes can be refused; the next recount includes this vote. */
+    const day = new Date().toISOString().slice(0, 10);
+    const writes = record.metadata?.day === day ? (record.metadata.writes ?? 0) : 0;
+    if (writes >= DAILY_WRITE_LIMIT) {
+      return json(request, { error: "rate_limited", you: previous }, 429);
     }
-    await purgePublicCache();
-    return json(request, { ...publicCounts(next), ready: true, you: choice });
+
+    // Retire the browser's old vote before saving the new one, so a failure here can simply be retried.
+    if (replaced) {
+      await store.put(`${LEGACY_PREFIX}${legacyId}`, REPLACED, { metadata: { choice: REPLACED } });
+    }
+    // The voter record goes before the total: once it is saved, a recount can always recover the vote.
+    await store.put(key, choice, { metadata: { choice, day, writes: writes + 1 } });
+
+    let counts: Counts = tally;
+    if (previous !== choice || replaced) {
+      const next: Tally = {
+        ...((await readTally(store)) ?? tally),
+        votedAt: Date.now(),
+        dirty: true,
+      };
+      for (const old of [previous, replaced]) {
+        if (old) next[old] = Math.max(0, next[old] - 1);
+      }
+      next[choice] += 1;
+      counts = next;
+      try {
+        await store.put(TALLY_KEY, JSON.stringify(next));
+      } catch {
+        /* Simultaneous writes can be refused; the next recount includes this vote. */
+      }
+      await purgePublicCache();
+    }
+
+    // The vote is already saved; without a session the visitor just signs in again next time.
+    const newSession = credential
+      ? await startSession(store, ACTIVITY, account).catch(() => undefined)
+      : undefined;
+    return json(request, {
+      ...publicCounts(counts),
+      ready: true,
+      you: choice,
+      session: newSession,
+    });
   } catch {
     return json(request, { error: "unavailable" }, 503);
   }

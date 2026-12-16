@@ -3,12 +3,15 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  clearSignIn,
   emptyCounts,
   getVoteEndpoint,
   PATH_OPTIONS,
   readLegacyVoterId,
+  readSession,
   readStoredChoice,
   storeChoice,
+  storeSession,
   type PathChoice,
   type PathVoteCounts,
 } from "@/lib/path-vote";
@@ -33,7 +36,7 @@ const TICKER = [
   "一徑各表，沒有共識",
   "一個 Google 帳號一票",
   "即時票數公開",
-  "投出不能更改",
+  "隨時可改票",
 ];
 
 const TICKER_LOOP = Array.from({ length: TICKER.length * 3 }, (_, i) => ({
@@ -61,10 +64,13 @@ async function fetchCounts(): Promise<PathVoteCounts | null> {
 }
 
 type VoteResult =
-  | { ok: true; counts: PathVoteCounts; you: PathChoice; alreadyVoted: boolean }
+  | { ok: true; counts: PathVoteCounts; you: PathChoice; session?: string }
   | { ok: false; error: string };
 
-async function submitVote(choice: PathChoice, credential: string): Promise<VoteResult> {
+async function submitVote(
+  choice: PathChoice,
+  proof: { credential: string } | { session: string },
+): Promise<VoteResult> {
   let voter = "";
   try {
     voter = readLegacyVoterId();
@@ -75,11 +81,11 @@ async function submitVote(choice: PathChoice, credential: string): Promise<VoteR
     const res = await fetch(getVoteEndpoint(), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ choice, credential, voter }),
+      body: JSON.stringify({ choice, voter, ...proof }),
     });
     const data = (await res.json()) as Partial<PathVoteCounts> & {
       you?: PathChoice;
-      alreadyVoted?: boolean;
+      session?: string;
       error?: string;
     };
     if (
@@ -94,7 +100,7 @@ async function submitVote(choice: PathChoice, credential: string): Promise<VoteR
       ok: true,
       counts: { qingjiao: data.qingjiao, jiaoqing: data.jiaoqing, ready: true },
       you: data.you,
-      alreadyVoted: data.alreadyVoted === true,
+      session: data.session,
     };
   } catch {
     return { ok: false, error: "unavailable" };
@@ -116,12 +122,13 @@ export function PathVote({ headingLevel = "h2" }: { headingLevel?: "h1" | "h2" }
   const [checkedCounts, setCheckedCounts] = useState(false);
   const voteVersion = useRef(0);
   const votingRef = useRef(false);
-  const votedRef = useRef(false);
+  const sessionRef = useRef("");
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
       try {
-        const stored = readStoredChoice();
+        sessionRef.current = readSession();
+        const stored = sessionRef.current ? readStoredChoice() : null;
         setChoice(stored);
         if (stored) setOrder(stored);
       } catch {
@@ -162,39 +169,44 @@ export function PathVote({ headingLevel = "h2" }: { headingLevel?: "h1" | "h2" }
   const Heading = headingLevel;
 
   function pick(next: PathChoice) {
-    if (votingRef.current || !hydrated || choice) return;
+    if (votingRef.current || !hydrated || choice === next) return;
+    if (sessionRef.current) {
+      void vote(next, { session: sessionRef.current });
+      return;
+    }
     setPicked(next);
     setNotice("");
   }
 
-  async function vote(next: PathChoice, credential: string) {
-    if (votingRef.current || votedRef.current) return;
+  async function vote(next: PathChoice, proof: { credential: string } | { session: string }) {
+    if (votingRef.current) return;
     votingRef.current = true;
     voteVersion.current += 1;
     setPendingChoice(next);
     setNotice("");
 
-    const result = await submitVote(next, credential);
+    const result = await submitVote(next, proof);
     if (result.ok) {
-      votedRef.current = true;
+      if (result.session) sessionRef.current = result.session;
       setCounts(result.counts);
       setChoice(result.you);
       setPicked(null);
-      setNotice(
-        result.alreadyVoted
-          ? `你之前已經投給${PATH_OPTIONS[result.you].name}，每人只能投一次。`
-          : `已投給${PATH_OPTIONS[result.you].name}，謝謝你的一票。`,
-      );
+      setNotice(`已投給${PATH_OPTIONS[result.you].name}，可以隨時改票。`);
       try {
         storeChoice(result.you);
+        if (result.session) storeSession(result.session);
         setOrder(result.you);
       } catch {
         // The server has already accepted this vote.
       }
+    } else if (result.error === "login_invalid") {
+      signOut();
+      setPicked(next);
+      setNotice("登入已過期，請再登入一次。");
     } else {
       setNotice(
-        result.error === "login_invalid"
-          ? "Google 登入已失效，請再登入一次。"
+        result.error === "rate_limited"
+          ? "今天改票太多次了，明天再來。"
           : "投票沒有送出，請稍後再試一次。",
       );
     }
@@ -203,10 +215,22 @@ export function PathVote({ headingLevel = "h2" }: { headingLevel?: "h1" | "h2" }
     setPendingChoice(null);
   }
 
-  const locked = choice !== null;
+  /** Forgets the sign-in on this browser only; the vote itself stays counted. */
+  function signOut() {
+    sessionRef.current = "";
+    setChoice(null);
+    setPicked(null);
+    setNotice("");
+    try {
+      clearSignIn();
+    } catch {
+      // Nothing was stored.
+    }
+  }
+
   const status = pendingChoice
     ? `正在送出${PATH_OPTIONS[pendingChoice].name}的投票…`
-    : notice || (choice ? `你已經投給${PATH_OPTIONS[choice].name}，每人只能投一次。` : "");
+    : notice || (choice ? `你投給${PATH_OPTIONS[choice].name}，可以隨時改票。` : "");
 
   return (
     <div data-keep-order>
@@ -222,7 +246,7 @@ export function PathVote({ headingLevel = "h2" }: { headingLevel?: "h1" | "h2" }
             side="qingjiao"
             selected={choice === "qingjiao"}
             picked={picked === "qingjiao"}
-            busy={!hydrated || locked || pendingChoice !== null}
+            busy={!hydrated || pendingChoice !== null}
             onPick={() => pick("qingjiao")}
           />
           <Versus />
@@ -230,27 +254,34 @@ export function PathVote({ headingLevel = "h2" }: { headingLevel?: "h1" | "h2" }
             side="jiaoqing"
             selected={choice === "jiaoqing"}
             picked={picked === "jiaoqing"}
-            busy={!hydrated || locked || pendingChoice !== null}
+            busy={!hydrated || pendingChoice !== null}
             onPick={() => pick("jiaoqing")}
           />
         </div>
 
         <p role="status" className="mt-3 min-h-7 text-sm text-chalk">
           {status}
+          {choice && !pendingChoice ? (
+            <button
+              type="button"
+              onClick={signOut}
+              className="ml-3 cursor-pointer text-muted underline underline-offset-4"
+            >
+              登出
+            </button>
+          ) : null}
         </p>
 
-        {picked && !locked && !pendingChoice ? (
+        {picked && !pendingChoice ? (
           <div className="mt-2 mb-6 border-l-4 border-brand-yellow bg-dark-gray p-5">
-            <p className="font-bold">
-              你選了{PATH_OPTIONS[picked].name}。用 Google 登入後會直接投出，不能更改。
-            </p>
-            <p className="mt-1 mb-4 text-sm text-muted">
-              登入只用來確認一個帳號投一次，我們不會儲存你的姓名或信箱。{" "}
-              <Link href={appPath("/privacy")} className="underline underline-offset-4">
-                隱私權政策
-              </Link>
-            </p>
-            <GoogleSignIn onCredential={(credential) => void vote(picked, credential)} />
+            <p className="mb-4 font-bold">登入後投給{PATH_OPTIONS[picked].name}</p>
+            <GoogleSignIn onCredential={(credential) => void vote(picked, { credential })} />
+            <Link
+              href={appPath("/privacy")}
+              className="mt-3 inline-block text-xs text-muted underline underline-offset-4"
+            >
+              隱私權政策
+            </Link>
           </div>
         ) : null}
 
@@ -333,7 +364,7 @@ function ChoiceCard({
     <button
       type="button"
       onClick={onPick}
-      aria-disabled={busy}
+      aria-disabled={busy || selected}
       aria-pressed={selected || picked}
       aria-label={selected ? `已投${prefix}小徑` : `選擇${prefix}小徑`}
       className={cn(
