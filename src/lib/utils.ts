@@ -85,6 +85,16 @@ export function formatDate(iso: string, short = false): string {
   return hideTime ? dateLabel : `${dateLabel}${t.hour}:${t.minute}`;
 }
 
+/** Event range in Taipei time; the end date is repeated only when it falls on another day. */
+export function formatEventTime(startAt: string, endAt?: string): string {
+  const start = formatDate(startAt);
+  if (!endAt) return start;
+  const s = taipeiParts(startAt);
+  const e = taipeiParts(endAt);
+  const sameDay = s.year === e.year && s.month === e.month && s.day === e.day;
+  return sameDay ? `${start}–${e.hour}:${e.minute}` : `${start} 至 ${formatDate(endAt)}`;
+}
+
 export function formatDateOnly(iso: string): string {
   const t = taipeiParts(iso);
   return `${t.month}/${t.day}（${t.weekday}）`;
