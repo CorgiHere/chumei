@@ -49,6 +49,7 @@ const staticPaths = [
   "/contact/",
   "/path-vote/",
   "/punchboard/",
+  "/privacy/",
 ];
 
 const activitySlugs = extractSlugs(join(root, "src/data/activities.ts"));

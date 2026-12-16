@@ -97,6 +97,9 @@ export function Footer() {
         </p>
         <p className="mt-4 font-mono-ui text-[11px] tracking-[0.06em] text-muted">
           © {siteConfig.year} 竹梅籌備委員會
+          <Link href={appPath("/privacy")} className="ml-4 text-muted underline underline-offset-4 hover:text-brand-yellow">
+            隱私權政策
+          </Link>
         </p>
       </div>
     </footer>
