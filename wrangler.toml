@@ -8,6 +8,14 @@ pages_build_output_dir = "out"
 binding = "CHUMEI_VOTES"
 id = "372f9efa74d44b478654007ca240db2c"
 
+# Path votes and remembered sign-ins. Schema changes: add a file in migrations/, then run
+# npx wrangler d1 migrations apply chumei --remote
+[[d1_databases]]
+binding = "CHUMEI_DB"
+database_name = "chumei"
+database_id = "d7eb461c-0fee-443b-9cda-b78a08d8e8d8"
+migrations_dir = "migrations"
+
 # Punchboard admin password: Cloudflare Pages → chumei → Settings →
 # Environment variables → PUNCHBOARD_ADMIN_SECRET (Production). Never commit it.
 # Top-10 email: RESEND_API_KEY (or PUNCHBOARD_MAIL_WEBHOOK). Optional

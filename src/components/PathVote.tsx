@@ -191,7 +191,6 @@ export function PathVote({ headingLevel = "h2" }: { headingLevel?: "h1" | "h2" }
       setCounts(result.counts);
       setChoice(result.you);
       setPicked(null);
-      setNotice(`已投給${PATH_OPTIONS[result.you].name}，可以隨時改票。`);
       try {
         storeChoice(result.you);
         if (result.session) storeSession(result.session);
@@ -230,9 +229,6 @@ export function PathVote({ headingLevel = "h2" }: { headingLevel?: "h1" | "h2" }
 
   // Light up the tapped side at once; a failed vote falls back to the saved choice.
   const shown = pendingChoice ?? choice;
-  const status = pendingChoice
-    ? `正在送出${PATH_OPTIONS[pendingChoice].name}的投票…`
-    : notice || (choice ? `你投給${PATH_OPTIONS[choice].name}，可以隨時改票。` : "");
 
   return (
     <div data-keep-order>
@@ -261,18 +257,19 @@ export function PathVote({ headingLevel = "h2" }: { headingLevel?: "h1" | "h2" }
           />
         </div>
 
-        <p role="status" className="mt-3 min-h-7 text-sm text-chalk">
-          {status}
+        {/* Only problems are spelled out; the lit card already shows a counted vote. */}
+        <div className="mt-3 flex min-h-7 flex-wrap items-center gap-x-3 text-sm text-chalk">
+          <p role="status">{notice}</p>
           {choice && !pendingChoice ? (
             <button
               type="button"
               onClick={signOut}
-              className="ml-3 cursor-pointer text-muted underline underline-offset-4"
+              className="cursor-pointer text-muted underline underline-offset-4"
             >
               登出
             </button>
           ) : null}
-        </p>
+        </div>
 
         {picked && !pendingChoice ? (
           <div className="mt-2 mb-6 border-l-4 border-brand-yellow bg-dark-gray p-5">

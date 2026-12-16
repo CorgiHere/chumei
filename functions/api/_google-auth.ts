@@ -1,4 +1,5 @@
 import { GOOGLE_CLIENT_ID } from "../../src/lib/google-auth";
+import type { Database } from "./_database";
 
 const CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs";
 const CERTS_TTL_MS = 60 * 60 * 1000;
@@ -86,28 +87,27 @@ function hex(data: Uint8Array) {
   return [...data].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-type SessionStore = {
-  get(key: string): Promise<string | null>;
-  put(key: string, value: string, options: { expirationTtl: number }): Promise<void>;
-};
-
-const SESSION_TTL_SEC = 180 * 24 * 60 * 60;
+const SESSION_TTL_MS = 180 * 24 * 60 * 60 * 1000;
 
 /** Only the token's hash is stored, so reading the database does not let anyone act as a visitor. */
 async function sessionKey(activity: string, token: string) {
   return `session-v1:${activity}:${await sha256Hex(token)}`;
 }
 
-/** Lets this browser act for the account again, in this activity only, without another sign-in. */
-export async function startSession(store: SessionStore, activity: string, accountId: string) {
+/**
+ * A new sign-in to save in `sessions`. The token goes to the browser, which can then act for the
+ * account again, in this activity only, without another sign-in.
+ */
+export async function newSession(activity: string) {
   const token = hex(crypto.getRandomValues(new Uint8Array(32)));
-  await store.put(await sessionKey(activity, token), accountId, {
-    expirationTtl: SESSION_TTL_SEC,
-  });
-  return token;
+  return { token, key: await sessionKey(activity, token), expiresAt: Date.now() + SESSION_TTL_MS };
 }
 
-export async function accountIdFromSession(store: SessionStore, activity: string, token: string) {
+export async function accountIdFromSession(db: Database, activity: string, token: string) {
   if (!/^[0-9a-f]{64}$/.test(token)) return null;
-  return store.get(await sessionKey(activity, token));
+  const row = await db
+    .prepare("SELECT account FROM sessions WHERE token_key = ? AND expires_at > ?")
+    .bind(await sessionKey(activity, token), Date.now())
+    .first<{ account: string }>();
+  return row?.account ?? null;
 }
