@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { siteConfig } from "@/data/site";
 import { withBasePath, appPath } from "@/lib/utils";
@@ -14,33 +14,57 @@ const slides = galleryItems.slice(0, 5).map((item) => ({
   alt: item.alt,
 }));
 
+const reducedMotionQuery = "(prefers-reduced-motion: reduce)";
+
+function subscribeToMotionPreference(onChange: () => void) {
+  const query = window.matchMedia(reducedMotionQuery);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+function prefersReducedMotion() {
+  return window.matchMedia(reducedMotionQuery).matches;
+}
+
 export function Hero() {
-  const [index, setIndex] = useState(0);
-  const [outgoing, setOutgoing] = useState<number | null>(null);
-  const indexRef = useRef(0);
+  const [{ index, outgoing }, setSlide] = useState({
+    index: 0,
+    outgoing: null as number | null,
+  });
   const total = slides.length || 1;
-  indexRef.current = index;
+  const reduceMotion = useSyncExternalStore(subscribeToMotionPreference, prefersReducedMotion, () => true);
+  const [paused, setPaused] = useState(false);
+  const autoplay = !reduceMotion && !paused;
 
   const goTo = (next: number) => {
-    const currentIndex = indexRef.current;
-    if (next === currentIndex) return;
-    setOutgoing(currentIndex);
-    setIndex(next);
+    setPaused(true);
+    setSlide((current) =>
+      next === current.index ? current : { index: next, outgoing: reduceMotion ? null : current.index },
+    );
   };
 
   useEffect(() => {
-    if (slides.length < 2) return;
+    if (!autoplay || slides.length < 2) return;
     const id = window.setInterval(() => {
-      goTo((indexRef.current + 1) % slides.length);
+      setSlide((current) => ({
+        index: (current.index + 1) % slides.length,
+        outgoing: current.index,
+      }));
     }, 5000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [autoplay]);
 
   useEffect(() => {
     if (outgoing === null) return;
-    const id = window.setTimeout(() => setOutgoing(null), 700);
+    const id = window.setTimeout(() => {
+      setSlide((current) =>
+        current.index === index && current.outgoing === outgoing
+          ? { ...current, outgoing: null }
+          : current,
+      );
+    }, 700);
     return () => window.clearTimeout(id);
-  }, [outgoing]);
+  }, [index, outgoing]);
 
   const current = slides[index] ?? slides[0];
   const [leftSchool, rightSchool] = useSchoolSides("國立清華大學", "國立交通大學");
@@ -50,7 +74,7 @@ export function Hero() {
     siteConfig.nycuScore,
   );
   const renderedIndexes =
-    outgoing === null || outgoing === index ? [index] : [outgoing, index];
+    reduceMotion || outgoing === null || outgoing === index ? [index] : [outgoing, index];
 
   return (
     <section className="relative bg-ink text-chalk">
@@ -116,7 +140,7 @@ export function Hero() {
             return (
               <div
                 key={slide.src}
-                className={`absolute inset-0 bg-[#F2F0EA] p-2 shadow-[0_14px_34px_-18px_rgba(0,0,0,.9)] transition-opacity duration-700 ${
+                className={`absolute inset-0 bg-[#F2F0EA] p-2 shadow-[0_14px_34px_-18px_rgba(0,0,0,.9)] transition-opacity duration-700 motion-reduce:transition-none ${
                   isCurrent ? "opacity-100" : "opacity-0"
                 }`}
                 aria-hidden={!isCurrent}
@@ -138,16 +162,26 @@ export function Hero() {
             );
           })}
           {current && (
-            <div className="absolute bottom-4 left-4 z-10 flex max-w-[calc(100%-60px)] flex-wrap items-baseline gap-3 lg:bottom-5 lg:left-5">
-              <span className="text-[19px] font-black leading-tight">{current.title}</span>
+            <div className="absolute bottom-15 left-4 z-10 flex max-w-[calc(100%-32px)] flex-wrap items-baseline gap-3 lg:left-5">
+              <span key={current.src} className="text-[19px] font-black leading-tight">{current.title}</span>
             </div>
           )}
           {slides.length > 1 && (
             <>
-              <div className="absolute right-4 top-4 z-10 hidden gap-0.5 sm:flex lg:right-5 lg:top-5">
+              <div className="absolute right-4 top-4 z-10 flex gap-1 lg:right-5 lg:top-5">
+                {!reduceMotion && (
+                  <button
+                    type="button"
+                    data-keep-order
+                    className="min-h-11 border-2 border-brand-yellow bg-ink/90 px-3 text-sm font-bold text-brand-yellow hover:bg-brand-yellow hover:text-ink"
+                    onClick={() => setPaused(!paused)}
+                  >
+                    {paused ? "播放輪播" : "暫停輪播"}
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="h-9.5 w-9.5 border-2 border-brand-yellow bg-black/55 font-mono-ui text-[15px] text-brand-yellow hover:bg-brand-yellow hover:text-ink"
+                  className="h-11 w-11 border-2 border-brand-yellow bg-ink/90 font-mono-ui text-[15px] text-brand-yellow hover:bg-brand-yellow hover:text-ink"
                   onClick={() => goTo((index - 1 + total) % total)}
                   aria-label="上一張"
                 >
@@ -155,7 +189,7 @@ export function Hero() {
                 </button>
                 <button
                   type="button"
-                  className="h-9.5 w-9.5 border-2 border-brand-yellow bg-black/55 font-mono-ui text-[15px] text-brand-yellow hover:bg-brand-yellow hover:text-ink"
+                  className="h-11 w-11 border-2 border-brand-yellow bg-ink/90 font-mono-ui text-[15px] text-brand-yellow hover:bg-brand-yellow hover:text-ink"
                   onClick={() => goTo((index + 1) % total)}
                   aria-label="下一張"
                 >
@@ -163,7 +197,7 @@ export function Hero() {
                 </button>
               </div>
               <div
-                className="absolute right-4 bottom-4 z-10 flex gap-1.5 lg:right-5 lg:bottom-5"
+                className="absolute bottom-2 left-4 z-10 flex lg:left-5"
                 role="group"
                 aria-label="選擇輪播圖片"
               >
@@ -173,11 +207,13 @@ export function Hero() {
                     type="button"
                     aria-label={`第 ${i + 1} 張`}
                     aria-pressed={i === index}
-                    className={`h-1 w-7.5 border-0 p-0 ${
-                      i === index ? "bg-brand-yellow" : "bg-chalk/80"
-                    }`}
+                    className="grid h-11 w-11 place-items-center"
                     onClick={() => goTo(i)}
-                  />
+                  >
+                    <span aria-hidden="true" className={`h-1 w-7 ${
+                      i === index ? "bg-brand-yellow" : "bg-chalk"
+                    }`} />
+                  </button>
                 ))}
               </div>
             </>

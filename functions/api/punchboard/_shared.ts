@@ -317,7 +317,7 @@ export function syncEntriesFromRoster(entries: PunchEntry[], roster: PunchRegist
   const next = entries.map((entry) => {
     const person = byId.get(normalizePlayerId(entry.id));
     if (!person) return entry;
-    const mode = entry.nameMode === "nick" && person.nickname.trim() ? "nick" : "legal";
+    const mode: PunchNameMode = entry.nameMode === "nick" && person.nickname.trim() ? "nick" : "legal";
     const name = punchDisplayName({ ...person, nameMode: mode });
     if (
       entry.legalName === person.legalName &&

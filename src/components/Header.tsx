@@ -92,7 +92,7 @@ export function Header() {
           >
             {pathname.replace(/\/$/, "") === openFlatHref.replace(/\/$/, "")
               ? "校際對決"
-              : "拳擊機"}
+              : "拳擊機成績"}
           </Link>
           <SchoolOrderToggle className="hidden sm:inline-flex" />
 
@@ -132,7 +132,7 @@ export function Header() {
               onClick={() => setMenuOpen(false)}
             >
               <span className="font-mono-ui text-xs tracking-[0.14em]">08</span>
-              <span className="text-2xl font-black">拳擊機即時榜</span>
+              <span className="text-2xl font-black">拳擊機成績</span>
             </Link>
             {navItems.map((item) => (
               <Link

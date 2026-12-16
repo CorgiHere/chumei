@@ -20,7 +20,6 @@ import {
   type PunchSchool,
   type RankedPunchEntry,
 } from "@/lib/punchboard";
-import { siteConfig } from "@/data/site";
 import { cn, withBasePath } from "@/lib/utils";
 import { ArcadeCabinet, DownloadWhoscall, PunchBrandLockup } from "./ArcadeCabinet";
 import { PunchBattleHud } from "./PunchBattleHud";
@@ -172,7 +171,7 @@ function climbView(
   ];
 }
 
-function climbStartRank(_rows: RankedPunchEntry[], arrival: RankedPunchEntry) {
+function climbStartRank(arrival: RankedPunchEntry) {
   return Math.max(arrival.rank, BOARD_SLOTS);
 }
 
@@ -579,7 +578,10 @@ export function Punchboard({ headingLevel = "h1" }: { headingLevel?: "h1" | "h2"
   const [school, setSchool] = useState<PunchSchool | null>(null);
   const [tab, setTab] = useState<PunchGender>("male");
   const [arrival, setArrival] = useState<RankedPunchEntry | null>(null);
-  const [shownRank, setShownRank] = useState<number | null>(null);
+  const [climb, setClimb] = useState<{ entry: RankedPunchEntry; rank: number } | null>(null);
+  const shownRank = arrival
+    ? climb?.entry === arrival ? climb.rank : climbStartRank(arrival)
+    : null;
   const [diploma, setDiploma] = useState<RankedPunchEntry | null>(null);
   const [infoShot, setInfoShot] = useState<"poster" | "safety" | null>(null);
   const queueRef = useRef<RankedPunchEntry[]>([]);
@@ -666,21 +668,16 @@ export function Punchboard({ headingLevel = "h1" }: { headingLevel?: "h1" | "h2"
   }, []);
 
   useEffect(() => {
-    if (!arrival) {
-      setShownRank(null);
-      return;
-    }
-    const source = arrival.gender === "male" ? prevRef.current.male : prevRef.current.female;
-    let rank = climbStartRank(source, arrival);
-    setShownRank(rank);
+    if (!arrival) return;
+    let rank = climbStartRank(arrival);
     const hop = window.setInterval(() => {
       rank -= 1;
       if (rank <= arrival.rank) {
-        setShownRank(arrival.rank);
+        setClimb({ entry: arrival, rank: arrival.rank });
         window.clearInterval(hop);
         return;
       }
-      setShownRank(rank);
+      setClimb({ entry: arrival, rank });
     }, CLIMB_STEP_MS);
     const hops = Math.max(1, rank - arrival.rank);
     const done = window.setTimeout(() => {
@@ -738,13 +735,8 @@ export function Punchboard({ headingLevel = "h1" }: { headingLevel?: "h1" | "h2"
           <div className="punch-actions">
             <div className="punch-cta-row">
               <DownloadWhoscall variant="compact" />
-              <a
-                href={siteConfig.punchFormUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="punch-mini-cta punch-mini-cta--signup"
-              >
-                馬上報名
+              <a href="#score-lookup" className="punch-mini-cta punch-mini-cta--signup">
+                查成績
               </a>
             </div>
             <div className="punch-chip-row">
@@ -945,7 +937,7 @@ function ScoreLookup({ onFound }: { onFound: (entry: RankedPunchEntry) => void }
   }
 
   return (
-    <div className="punch-lookup">
+    <div id="score-lookup" className="punch-lookup scroll-mt-24">
       <form className="punch-search punch-search--id" onSubmit={(event) => void lookup(event)}>
         <label className="sr-only" htmlFor="score-lookup-phone">
           手機號碼

@@ -3,6 +3,23 @@ import { siteConfig } from "./site";
 
 export const newsPosts: NewsPost[] = [
   {
+    id: "news-13",
+    slug: "lawn-scream-december",
+    title: "期末週大草坪大尖叫：12/21 深夜清大大草坪",
+    summary:
+      "12/21（一）23:50 清大大草坪集合，23:59 一起尖叫。現場發放休學單。",
+    category: "important",
+    publishedAt: "2026-12-14T12:42:00+08:00",
+    pinned: true,
+    relatedActivityIds: ["act-13"],
+    content: `<p>期末週壓力很大嗎？<strong>12/21（一）23:50 至 12/22（二）00:10</strong>，清華大學大草坪見，23:59 一起大尖叫。</p>
+<ul>
+<li>現場發放休學單</li>
+<li>可能有能量飲料，尖叫完拿回去繼續卷</li>
+</ul>
+<p>來源：<a href="https://www.instagram.com/p/Dg6nqIsSxGj/">Instagram 公告</a>。</p>`,
+  },
+  {
     id: "news-12",
     slug: "whoscall-openflat-registration",
     title: "詐騙來電，Whoscall 開扁開放報名",
@@ -96,17 +113,6 @@ export const newsPosts: NewsPost[] = [
     relatedActivityIds: ["act-10"],
     content: `<p>竹梅季後賽第一彈——條碼達人，免！費！參！加！</p>
 <p>5/11（一）11:00–13:00，清華大學野台。歡迎清交大各位好朋友一起玩。</p>`,
-  },
-  {
-    id: "news-08",
-    slug: "merch-tee-pickup",
-    title: "小徑 T 開放領取",
-    summary: "收到 Gmail 通知者可於指定時段領取。",
-    category: "pickup",
-    publishedAt: "2026-05-10T12:00:00+08:00",
-    content: `<p>第一波小徑 T 開放領取。收到 Gmail 的朋友可於公告時段領取；尚未收到者請等待後續波次。</p>
-<p>有任何問題歡迎私訊 <a href="${siteConfig.instagramUrl}">@chumei2026</a>。</p>
-<p>預購表單仍可參考：<a href="${siteConfig.merchFormUrl}">小徑 T 表單</a></p>`,
   },
   {
     id: "news-09",

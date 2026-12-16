@@ -22,6 +22,8 @@ https://chumei.org/activities/galaga-president/
 https://chumei.org/activities/barcode-taiko/
 https://chumei.org/activities/lawn-scream/
 https://chumei.org/activities/punchboard/
+https://chumei.org/activities/lawn-scream-december/
+https://chumei.org/news/lawn-scream-december/
 https://chumei.org/news/whoscall-openflat-registration/
 https://chumei.org/news/championship-announcement/
 https://chumei.org/news/rps-results/
@@ -30,7 +32,6 @@ https://chumei.org/news/office-chair-results/
 https://chumei.org/news/alcohol-calculus-results/
 https://chumei.org/news/dinosaur-race-results/
 https://chumei.org/news/barcode-taiko-postseason/
-https://chumei.org/news/merch-tee-pickup/
 https://chumei.org/news/galaga-president-live/
 https://chumei.org/news/lawn-scream/
 https://chumei.org/news/mahjong-results/

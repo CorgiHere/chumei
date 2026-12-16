@@ -94,8 +94,11 @@ export function SchoolOrderProvider({ children }: { children: ReactNode }) {
   const [order, setOrderState] = useState<SchoolOrder>("qingjiao");
 
   useEffect(() => {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (saved === "jiaoqing" || saved === "qingjiao") setOrderState(saved);
+    const frame = window.requestAnimationFrame(() => {
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      if (saved === "jiaoqing" || saved === "qingjiao") setOrderState(saved);
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, []);
 
   const setOrder = useCallback((next: SchoolOrder) => {

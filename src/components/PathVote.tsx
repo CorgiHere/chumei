@@ -2,10 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  clearStoredChoice,
   emptyCounts,
   getOrCreateVoterId,
   getVoteEndpoint,
+  PATH_OPTIONS,
   readStoredChoice,
   storeChoice,
   type PathChoice,
@@ -88,22 +88,34 @@ export function PathVote({ headingLevel = "h2" }: { headingLevel?: "h1" | "h2" }
   const [counts, setCounts] = useState<PathVoteCounts>(emptyCounts());
   const [choice, setChoice] = useState<PathChoice | null>(null);
   const [hydrated, setHydrated] = useState(false);
-  const [voting, setVoting] = useState(false);
+  const [pendingChoice, setPendingChoice] = useState<PathChoice | null>(null);
+  const [notice, setNotice] = useState("");
+  const [checkedCounts, setCheckedCounts] = useState(false);
+  const voteVersion = useRef(0);
   const votingRef = useRef(false);
 
   useEffect(() => {
-    const stored = readStoredChoice();
-    setChoice(stored);
-    if (stored) setOrder(stored);
-    setHydrated(true);
+    const frame = window.requestAnimationFrame(() => {
+      try {
+        const stored = readStoredChoice();
+        setChoice(stored);
+        if (stored) setOrder(stored);
+      } catch {
+        // Voting can still report a result when browser storage is disabled.
+      } finally {
+        setHydrated(true);
+      }
+    });
 
     let cancelled = false;
 
     const refresh = async () => {
       if (votingRef.current || document.visibilityState === "hidden") return;
+      const version = voteVersion.current;
       const live = await fetchCounts();
-      if (cancelled || votingRef.current || !live) return;
-      setCounts(live);
+      if (cancelled || votingRef.current || version !== voteVersion.current) return;
+      setCheckedCounts(true);
+      if (live) setCounts(live);
     };
 
     refresh();
@@ -115,6 +127,7 @@ export function PathVote({ headingLevel = "h2" }: { headingLevel?: "h1" | "h2" }
 
     return () => {
       cancelled = true;
+      window.cancelAnimationFrame(frame);
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
@@ -125,38 +138,29 @@ export function PathVote({ headingLevel = "h2" }: { headingLevel?: "h1" | "h2" }
   const Heading = headingLevel;
 
   async function vote(next: PathChoice) {
-    if (voting || !hydrated || choice === next) return;
-    const previous = choice;
+    if (votingRef.current || !hydrated || choice === next) return;
     votingRef.current = true;
-    setVoting(true);
-    storeChoice(next);
-    setChoice(next);
-    setOrder(next);
-    setCounts((prev) => ({
-      ...prev,
-      ...(previous
-        ? { [previous]: Math.max(0, prev[previous] - 1) }
-        : {}),
-      [next]: prev[next] + 1,
-    }));
+    voteVersion.current += 1;
+    setPendingChoice(next);
+    setNotice("");
 
     const live = await submitVote(next);
     if (live) {
       setCounts(live);
-    } else if (previous) {
-      storeChoice(previous);
-      setChoice(previous);
-      setOrder(previous);
-      const latest = await fetchCounts();
-      if (latest) setCounts(latest);
+      setChoice(next);
+      setNotice(`已投給${PATH_OPTIONS[next].name}。你可以隨時改票。`);
+      try {
+        storeChoice(next);
+        setOrder(next);
+      } catch {
+        // The server has already accepted this vote.
+      }
     } else {
-      clearStoredChoice();
-      setChoice(null);
-      const latest = await fetchCounts();
-      if (latest) setCounts(latest);
+      setNotice("投票未能確認，請再試一次。");
     }
+
     votingRef.current = false;
-    setVoting(false);
+    setPendingChoice(null);
   }
 
   return (
@@ -172,49 +176,43 @@ export function PathVote({ headingLevel = "h2" }: { headingLevel?: "h1" | "h2" }
           <ChoiceCard
             side="qingjiao"
             selected={choice === "qingjiao"}
-            busy={!hydrated || voting}
+            busy={!hydrated || pendingChoice !== null}
             onVote={() => vote("qingjiao")}
           />
           <Versus />
           <ChoiceCard
             side="jiaoqing"
             selected={choice === "jiaoqing"}
-            busy={!hydrated || voting}
+            busy={!hydrated || pendingChoice !== null}
             onVote={() => vote("jiaoqing")}
           />
         </div>
 
-        <div className="mt-5 flex items-center gap-4 md:mt-6 md:gap-5">
-          <p className="font-num w-8 shrink-0 text-center text-[clamp(24px,3.6vw,34px)] leading-none font-bold text-nthu md:w-10">
-            {formatVotes(counts.qingjiao)}
-            <span className="sr-only"> 清交票數</span>
-          </p>
-          <div
-            className="relative flex h-3.5 min-w-0 flex-1 overflow-hidden rounded-[999px] border border-white md:h-4"
-            role="img"
-            aria-label={
-              total === 0
-                ? "尚無票數"
-                : `清交 ${formatVotes(counts.qingjiao)} 票，交大 ${formatVotes(counts.jiaoqing)} 票`
-            }
-          >
-            <span
-              className="bg-nthu transition-[flex-grow] duration-500"
-              style={{ flexGrow: Math.max(qingShare, 0.01) }}
-            />
-            <span
-              aria-hidden
-              className="relative z-10 w-0.5 shrink-0 bg-white"
-            />
-            <span
-              className="bg-nycu transition-[flex-grow] duration-500"
-              style={{ flexGrow: Math.max(100 - qingShare, 0.01) }}
-            />
+        <p role="status" className="mt-3 min-h-7 text-sm text-chalk">
+          {pendingChoice ? `正在送出${PATH_OPTIONS[pendingChoice].name}的投票…` : notice}
+        </p>
+
+        <div className="mt-2 space-y-3">
+          <div className="grid grid-cols-2 gap-3 text-sm text-chalk">
+            <p className="border-l-4 border-nthu pl-2">
+              清交票數 <strong className="font-num block text-2xl">{counts.ready ? formatVotes(counts.qingjiao) : "—"}</strong>
+            </p>
+            <p className="border-r-4 border-nycu pr-2 text-right">
+              交清票數 <strong className="font-num block text-2xl">{counts.ready ? formatVotes(counts.jiaoqing) : "—"}</strong>
+            </p>
           </div>
-          <p className="font-num w-8 shrink-0 text-center text-[clamp(24px,3.6vw,34px)] leading-none font-bold text-nycu md:w-10">
-            {formatVotes(counts.jiaoqing)}
-            <span className="sr-only"> 交大票數</span>
-          </p>
+          {counts.ready ? (
+            <div
+              className="flex h-3.5 overflow-hidden rounded-full border border-chalk"
+              aria-hidden="true"
+            >
+              <span className="bg-nthu" style={{ flexGrow: qingShare }} />
+              <span className="w-px shrink-0 bg-chalk" />
+              <span className="bg-nycu" style={{ flexGrow: 100 - qingShare }} />
+            </div>
+          ) : (
+            <p className="text-sm text-muted">{checkedCounts ? "目前無法顯示票數，系統會自動重新讀取。" : "正在讀取票數…"}</p>
+          )}
         </div>
       </div>
 
@@ -271,7 +269,7 @@ function ChoiceCard({
     <button
       type="button"
       onClick={onVote}
-      disabled={busy || selected}
+      aria-disabled={busy || selected}
       aria-pressed={selected}
       aria-label={selected ? `已投${prefix}小徑` : `投給${prefix}小徑`}
       className={cn(
@@ -295,7 +293,7 @@ function ChoiceCard({
         loading="lazy"
         decoding="async"
       />
-      <span className="display-title relative z-10 text-[clamp(28px,4vw,44px)] [font-synthesis:weight]">
+      <span className="display-title relative z-10 bg-ink/90 px-3 py-1 text-[clamp(28px,4vw,44px)] [font-synthesis:weight]">
         {prefix}小徑
       </span>
       {selected && (

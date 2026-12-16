@@ -36,7 +36,7 @@ function formatList(title: string, rows: ReturnType<typeof rank>) {
   const lines = rows.map((row) => {
     const school =
       row.school === "OTHER"
-        ? row.schoolOther.trim() || "其他"
+        ? row.schoolOther?.trim() || "其他"
         : (SCHOOL[row.school] ?? row.school);
     const dept = row.department ? ` ${row.department}` : "";
     return `${String(row.rank).padStart(2, "0")}. ${row.name}  ${row.score}  ${school}${dept}`;

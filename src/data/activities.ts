@@ -502,14 +502,13 @@ export const activities: Activity[] = [
       "11 月 17 日現場拳擊機活動，活動名稱「詐騙來電，Whoscall 開扁」。出示 Whoscall App 與清大或交大學生證即可參加；上午、下午各打 1 拳取最高分。男女分開排名，已線上預約者優先上場。兩校各取男女組前 3 名分數加總，比拼反擊詐騙集團。頒獎 11/17 16:40 攤位現場。",
     heroImage: "/images/activities/whoscall-openflat.png",
     cardImage: "/images/activities/whoscall-openflat.png",
-    startAt: "2026-11-17T00:00:00+08:00",
-    endAt: "2026-11-17T23:59:00+08:00",
-    status: "registration_open",
-    venue: venues.tba,
+    startAt: "2026-11-17T10:00:00+08:00",
+    endAt: "2026-11-17T16:30:00+08:00",
+    status: "finished",
+    venue: venues["nthu-yutai"],
     categories: ["實體活動", "個人賽", "非計分項目"],
     format: "individual",
     registrationFee: 0,
-    registrationUrl: siteConfig.punchFormUrl,
     rules: [
       {
         title: "怎麼玩",
@@ -551,6 +550,37 @@ export const activities: Activity[] = [
     organizerIds: ["chumei-committee"],
     partnerIds: ["p-whoscall"],
     socialLinks: [{ platform: "Instagram", url: siteConfig.instagramUrl }],
+  },
+  {
+    id: "act-13",
+    slug: "lawn-scream-december",
+    year: 2026,
+    index: 13,
+    title: "期末週大草坪大尖叫",
+    subtitle: "12/21 深夜場",
+    tagline: "期末週壓力很大嗎？",
+    description:
+      "12/21（一）23:50 至 12/22（二）00:10，清大大草坪集合，23:59 一起大尖叫。現場發放休學單，可能有能量飲料，尖叫完拿回去繼續卷。",
+    heroImage: "/images/activities/lawn-scream.avif",
+    cardImage: "/images/activities/lawn-scream.avif",
+    startAt: "2026-12-21T23:50:00+08:00",
+    endAt: "2026-12-22T00:10:00+08:00",
+    status: "upcoming",
+    venue: venues["nthu-lawn"],
+    categories: ["實體活動", "非計分項目"],
+    format: "individual",
+    rules: [
+      {
+        title: "集合",
+        content: "清大大草坪，23:50 開始，23:59 尖叫，00:10 結束。",
+      },
+    ],
+    isScored: false,
+    organizerIds: ["chumei-committee"],
+    relatedNewsIds: ["news-13"],
+    socialLinks: [
+      { platform: "Instagram", url: "https://www.instagram.com/p/Dg6nqIsSxGj/" },
+    ],
   },
 ];
 

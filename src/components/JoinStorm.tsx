@@ -66,56 +66,41 @@ export function JoinStorm() {
   const [tapes, setTapes] = useState<Tape[]>([]);
 
   useEffect(() => {
-    if (!flagsReady) {
-      setPhase("boot");
-      return;
-    }
-    if (!joinTape) {
-      setPhase("ready");
-      return;
-    }
+    if (!flagsReady || !joinTape) return;
 
     const reduce = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
     ).matches;
-
-    if (reduce) {
-      setPhase("ready");
-      return;
-    }
-
     const isLab =
       navigator.webdriver === true ||
       /Chrome-Lighthouse|Lighthouse/i.test(navigator.userAgent);
 
-    if (isLab) {
-      setPhase("ready");
-      return;
-    }
-
-    let cleanup = () => {};
+    let frame: number | undefined;
+    let doneAt: number | undefined;
+    const previousOverflow = document.body.style.overflow;
 
     const start = () => {
+      if (reduce || isLab) {
+        setPhase("ready");
+        return;
+      }
+
       setTapes(buildTapes());
       setPhase("play");
       document.body.style.overflow = "hidden";
 
-      const doneAt = window.setTimeout(() => {
-        document.body.style.overflow = "";
+      doneAt = window.setTimeout(() => {
+        document.body.style.overflow = previousOverflow;
+        doneAt = undefined;
         setPhase("ready");
       }, TOTAL_MS);
-
-      cleanup = () => {
-        window.clearTimeout(doneAt);
-        document.body.style.overflow = "";
-      };
     };
 
     const kickoff = () => {
-      window.requestAnimationFrame(() => start());
+      frame = window.requestAnimationFrame(start);
     };
 
-    if (document.readyState === "complete") {
+    if (reduce || isLab || document.readyState === "complete") {
       kickoff();
     } else {
       window.addEventListener("load", kickoff, { once: true });
@@ -123,13 +108,17 @@ export function JoinStorm() {
 
     return () => {
       window.removeEventListener("load", kickoff);
-      cleanup();
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+      if (doneAt !== undefined) {
+        window.clearTimeout(doneAt);
+        document.body.style.overflow = previousOverflow;
+      }
     };
   }, [flagsReady, joinTape]);
 
   return (
     <>
-      {phase === "play" && (
+      {flagsReady && joinTape && phase === "play" && (
         <div className="join-storm" aria-hidden>
           {tapes.map((tape) => {
             const style: CSSProperties & Record<`--${string}`, string> = {

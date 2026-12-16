@@ -235,3 +235,4 @@ Push `main` 後 Actions 會同時部署 GitHub Pages（`deploy.yml`）與 Cloudf
 | 2026-08-06 | DESIGN_SPEC Phase 1–2；IG 主視覺；basePath／SEO |
 | 2026-08-14 | v7 視覺、真實 JPEG、Hero 對齊、跑馬燈文案、Chu Mei favicon |
 | 2026-08-15 | 清華紫／交通藍、清大勝標籤、清交／交清切換、導覽首頁、GSC sitemap 路徑、站名 schema |
+| 2026-12-16 | 依 IG 新增 12/21 期末週大草坪大尖叫；開扁時間地點更正為清大野台 10:00–16:30；小徑 T 領取消息下架 |

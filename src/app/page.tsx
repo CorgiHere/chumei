@@ -13,7 +13,6 @@ import { JsonLd } from "@/components/JsonLd";
 import { activities } from "@/data/activities";
 import { newsPosts } from "@/data/news";
 import { galleryItems } from "@/data/history";
-import { siteConfig } from "@/data/site";
 import { formatDateOnly, getNewsCategoryLabel, withBasePath, appPath } from "@/lib/utils";
 import { buildPageMetadata, faqJsonLd, gamesEventJsonLd, HOME_SEO_TITLE } from "@/lib/seo";
 import { PathVote } from "@/components/PathVote";
@@ -22,7 +21,7 @@ import { preload } from "react-dom";
 export const metadata: Metadata = buildPageMetadata({
   title: HOME_SEO_TITLE,
   description:
-    "竹梅賽（Chu Mei）清大 × 交大官方網站。11/17「詐騙來電，Whoscall 開扁」拳擊機即時榜開放報名；不是梅竹賽。",
+    "竹梅賽（Chu Mei）清大 × 交大官方網站。查看 2026 總錦標、活動回顧與 Whoscall 拳擊機成績；不是梅竹賽。",
   path: "/",
   absoluteTitle: true,
 });
@@ -38,14 +37,23 @@ export default function HomePage() {
   const featuredActivities = FEATURED_SLUGS.map((slug) =>
     activities.find((a) => a.slug === slug),
   ).filter((a): a is NonNullable<typeof a> => Boolean(a));
-  const sortedNews = [...newsPosts].sort(
-    (a, b) =>
-      new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime(),
+  const finishedIds = new Set(
+    activities.filter((a) => a.status === "finished").map((a) => a.id),
   );
-  const featuredNews =
-    sortedNews.find((n) => n.pinned || n.category === "important") ??
-    sortedNews[0];
-  const sideNews = sortedNews
+  // Only results stay relevant on the homepage once their activities are over.
+  const currentNews = newsPosts
+    .filter(
+      (n) =>
+        n.category === "result" ||
+        !n.relatedActivityIds?.length ||
+        n.relatedActivityIds.some((id) => !finishedIds.has(id)),
+    )
+    .sort(
+      (a, b) =>
+        new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime(),
+    );
+  const featuredNews = currentNews.find((n) => n.pinned) ?? currentNews[0];
+  const sideNews = currentNews
     .filter((n) => n.id !== featuredNews?.id)
     .slice(0, 2);
 
@@ -54,15 +62,6 @@ export default function HomePage() {
       <JsonLd data={[gamesEventJsonLd(), faqJsonLd()]} />
       <Hero />
       <LiveStatusStrip />
-      <OpenFlatBand />
-
-      <section
-        id="path-vote"
-        className="scroll-mt-24 bg-ink pt-(--space-section-mobile) text-chalk lg:pt-(--space-section-desktop)"
-      >
-        <PathVote />
-      </section>
-
       <section
         id="championship"
         className="scroll-mt-24 bg-ink pb-(--space-section-mobile) pt-10 lg:pb-(--space-section-desktop) lg:pt-12"
@@ -77,32 +76,6 @@ export default function HomePage() {
             dark
           />
           <Scoreboard showBreakdown />
-        </div>
-      </section>
-
-      <KeepPlaying />
-
-      <section id="featured" className="section-space scroll-mt-24 bg-ink">
-        <div className="container-main">
-          <SectionHeader
-            title="知名活動"
-            highlight="活動"
-            subtitle="開季恐龍賽跑、酒精微積分、辦公椅、麻將、刷條碼、收官兩校憑拳與猜拳送機票。其餘場次見活動總覽。"
-            href="/activities"
-            actionLabel={`全部 ${activities.length} 項`}
-            dark
-          />
-
-          <div className="flex flex-col gap-0.5">
-            {featuredActivities.map((activity, i) => (
-              <ActivityCard
-                key={activity.id}
-                activity={activity}
-                reverse={i % 2 === 1}
-                indexOverride={i + 1}
-              />
-            ))}
-          </div>
         </div>
       </section>
 
@@ -154,6 +127,41 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      <OpenFlatBand />
+
+      <section
+        id="path-vote"
+        className="scroll-mt-24 bg-ink pt-(--space-section-mobile) text-chalk lg:pt-(--space-section-desktop)"
+      >
+        <PathVote />
+      </section>
+
+      <section id="featured" className="section-space scroll-mt-24 bg-ink">
+        <div className="container-main">
+          <SectionHeader
+            title="知名活動"
+            highlight="活動"
+            subtitle="開季恐龍賽跑、酒精微積分、辦公椅、麻將、刷條碼、收官兩校憑拳與猜拳送機票。其餘場次見活動總覽。"
+            href="/activities"
+            actionLabel={`全部 ${activities.length} 項`}
+            dark
+          />
+
+          <div className="flex flex-col gap-0.5">
+            {featuredActivities.map((activity, i) => (
+              <ActivityCard
+                key={activity.id}
+                activity={activity}
+                reverse={i % 2 === 1}
+                indexOverride={i + 1}
+              />
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <KeepPlaying />
 
       <section id="gallery" className="section-space scroll-mt-24 bg-ink">
         <div className="container-main">

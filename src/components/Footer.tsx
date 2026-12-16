@@ -64,7 +64,7 @@ export function Footer() {
               加入我們
             </JoinEntryLink>
             <Link href={appPath("/punchboard")} className="block py-0.5 font-mono-ui text-[13px] text-muted no-underline hover:text-brand-yellow">
-              拳擊機即時榜
+              拳擊機成績
             </Link>
             <Link href={appPath("/path-vote")} className="block py-0.5 font-mono-ui text-[13px] text-muted no-underline hover:text-brand-yellow">
               小徑正名

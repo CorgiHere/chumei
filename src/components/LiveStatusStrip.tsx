@@ -2,9 +2,11 @@ import Link from "next/link";
 import { siteConfig } from "@/data/site";
 import { appPath } from "@/lib/utils";
 
+const SCREAM = "12/21 23:50 清大大草坪 · 期末週大草坪大尖叫";
+
 const items = [
+  SCREAM,
   `2026 總錦標 交大 ${siteConfig.nycuScore}：${siteConfig.nthuScore} 清大`,
-  "11/17 詐騙來電，Whoscall 開扁 · 即時排名",
   "2027 雷霆活動規劃中",
   "學生自發 · 永遠以學生為核心",
   "清大 × 交大 · NTHU × NYCU",
@@ -30,8 +32,8 @@ export function LiveStatusStrip() {
               <Link href={appPath("/scoreboard")} className="no-underline">
                 {label}
               </Link>
-            ) : label.startsWith("11/17") ? (
-              <Link href={appPath("/punchboard")} className="no-underline">
+            ) : label === SCREAM ? (
+              <Link href={appPath("/activities/lawn-scream-december")} className="no-underline">
                 {label}
               </Link>
             ) : (

@@ -164,7 +164,6 @@ export type SiteConfig = {
   threadsUrl: string;
   linktreeUrl: string;
   galagaUrl: string;
-  merchFormUrl: string;
   rpsFormUrl: string;
   punchFormUrl: string;
   whoscallDownloadUrl: string;

@@ -4,24 +4,13 @@ import { withBasePath, appPath } from "@/lib/utils";
 
 const items = [
   {
-    tag: "周邊",
-    title: "小徑T",
-    body: "黑衣黃印，清交小徑 NTHU 與交清小徑 NCTU 兩個版本。背面印著「一徑各表 沒有共識」。",
-    meta: "領取 5/11 清大野台　5/12 交大二餐",
-    image: "/images/side/path-tee.avif",
-    alt: "黑色小徑T正面特寫，黃色警示膠帶框住路牌圖樣",
-    href: "/news/merch-tee-pickup",
-    internal: true,
-    keepOrder: true,
-  },
-  {
-    tag: "獨立活動・第二屆",
+    tag: "獨立活動",
     title: "期末週大草坪大尖叫",
     body: "期末週的晚上，到大草坪一起尖叫。不計入總錦標，但參加的人很多。",
-    meta: "6/1（一）23:59　清大大草坪",
+    meta: "12/21（一）23:50　清大大草坪",
     image: "/images/side/lawn-scream.avif",
     alt: "夜間草坪上聚集的人群，中間有大猩猩與恐龍充氣裝",
-    href: "/activities/lawn-scream",
+    href: "/activities/lawn-scream-december",
     internal: true,
   },
   {
@@ -50,7 +39,7 @@ const items = [
 
 export function SideExtras() {
   return (
-    <div className="grid gap-0.5 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid gap-0.5 sm:grid-cols-3">
       {items.map((item) => {
         const media = (
           <div className="photo-frame mb-1 aspect-square">
@@ -70,12 +59,7 @@ export function SideExtras() {
               {item.tag}
             </p>
             <h3 className="m-0 text-xl font-black">{item.title}</h3>
-            <p
-              className="m-0 text-sm text-muted"
-              {...(item.keepOrder ? { "data-keep-order": "" } : {})}
-            >
-              {item.body}
-            </p>
+            <p className="m-0 text-sm text-muted">{item.body}</p>
             <p className="m-0 font-mono-ui text-[11px] tracking-[0.08em] text-brand-yellow">
               {item.meta}
             </p>

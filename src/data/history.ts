@@ -8,7 +8,7 @@ export const historyYears: HistoryYear[] = [
     tagline: "兩個星期的大亂鬥 · 交大 4：3",
     nthuScore: 3,
     nycuScore: 4,
-    activityCount: 11,
+    activityCount: 13,
     highlights: [
       "金剛大戰哥吉拉",
       "恐龍賽跑",
