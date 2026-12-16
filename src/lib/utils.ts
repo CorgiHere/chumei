@@ -49,7 +49,7 @@ const WEEKDAY_EN: Record<string, string> = {
   Sat: "六",
 };
 
-function taipeiParts(iso: string) {
+export function taipeiParts(iso: string) {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: "Asia/Taipei",
     year: "numeric",

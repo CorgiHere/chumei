@@ -85,23 +85,20 @@ export function searchActivities(
   });
 }
 
-export function isSameDay(iso: string, date = new Date()): boolean {
-  const d = new Date(iso);
-  return (
-    d.getFullYear() === date.getFullYear() &&
-    d.getMonth() === date.getMonth() &&
-    d.getDate() === date.getDate()
-  );
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Days since the epoch on the Taipei calendar (UTC+8, no daylight saving). */
+function taipeiDay(time: Date): number {
+  return Math.floor((time.getTime() + 8 * 60 * 60 * 1000) / DAY_MS);
 }
 
+export function isSameDay(iso: string, date = new Date()): boolean {
+  return taipeiDay(new Date(iso)) === taipeiDay(date);
+}
+
+/** Weeks run Monday to Sunday. */
 export function isThisWeek(iso: string, date = new Date()): boolean {
-  const d = new Date(iso);
-  const start = new Date(date);
-  start.setHours(0, 0, 0, 0);
-  const day = start.getDay();
-  const mondayOffset = day === 0 ? -6 : 1 - day;
-  start.setDate(start.getDate() + mondayOffset);
-  const end = new Date(start);
-  end.setDate(end.getDate() + 7);
-  return d >= start && d < end;
+  // Day 0 (1970-01-01) was a Thursday, so shifting by 3 starts each block of 7 on a Monday.
+  const week = (time: Date) => Math.floor((taipeiDay(time) + 3) / 7);
+  return week(new Date(iso)) === week(date);
 }

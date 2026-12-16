@@ -14,6 +14,8 @@ import {
 import { cn, withBasePath } from "@/lib/utils";
 import { useSchoolOrder } from "./SchoolOrder";
 
+const REFRESH_MS = 20_000;
+
 const CARD_ART = {
   qingjiao: {
     src: "/images/path-vote/nthu-gate.avif",
@@ -119,7 +121,7 @@ export function PathVote({ headingLevel = "h2" }: { headingLevel?: "h1" | "h2" }
     };
 
     refresh();
-    const timer = window.setInterval(refresh, 2500);
+    const timer = window.setInterval(refresh, REFRESH_MS);
     const onVisible = () => {
       if (document.visibilityState === "visible") refresh();
     };

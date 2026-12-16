@@ -11,6 +11,7 @@ import {
   getCampusLabel,
   appPath,
   cn,
+  taipeiParts,
 } from "@/lib/utils";
 
 type ScheduleMode = "all" | "today" | "week" | "upcoming" | "timeline";
@@ -117,12 +118,7 @@ function ScheduleItem({ activity }: { activity: Activity }) {
       : campus === "NYCU"
         ? "text-nycu"
         : "text-muted";
-  const start = new Date(activity.startAt);
-  const mm = String(start.getMonth() + 1).padStart(2, "0");
-  const dd = String(start.getDate()).padStart(2, "0");
-  const hh = String(start.getHours()).padStart(2, "0");
-  const min = String(start.getMinutes()).padStart(2, "0");
-  const wd = ["日", "一", "二", "三", "四", "五", "六"][start.getDay()];
+  const start = taipeiParts(activity.startAt);
   const place = campus === "OTHER" ? null : getCampusLabel(campus);
 
   return (
@@ -135,10 +131,10 @@ function ScheduleItem({ activity }: { activity: Activity }) {
             className="flex h-fit shrink-0 flex-col bg-ink px-3 py-2 text-center text-chalk"
           >
             <span className="font-num text-2xl font-bold leading-none text-brand-yellow">
-              {mm}.{dd}
+              {start.month}.{start.day}
             </span>
             <span className="mt-1 font-mono-ui text-[10px] tracking-[0.12em] text-muted">
-              （{wd}）{hh}:{min}
+              （{start.weekday}）{start.hour}:{start.minute}
             </span>
           </time>
           <div className="min-w-0">

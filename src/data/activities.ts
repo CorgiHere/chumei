@@ -499,7 +499,7 @@ const allActivities: Activity[] = [
     subtitle: "Whoscall 合作｜11/17 現場拳擊機",
     tagline: "誰最痛恨詐騙集團？打一拳就知道！",
     description:
-      "11 月 17 日現場拳擊機活動，活動名稱「詐騙來電，Whoscall 開扁」。出示 Whoscall App 與清大或交大學生證即可參加；上午、下午各打 1 拳取最高分。男女分開排名，已線上預約者優先上場。兩校各取男女組前 3 名分數加總，比拼反擊詐騙集團。頒獎 11/17 16:40 攤位現場。",
+      "竹梅賽與 Whoscall 合作的現場拳擊機挑戰，11 月 17 日於清大野台舉行，活動已結束。參賽者上午、下午各打 1 拳取最高分，男女分開排名；兩校另取男女組前 3 名分數加總，進行校際對決。排行榜與個人成績可在官網成績頁查詢。",
     heroImage: "/images/activities/whoscall-openflat.png",
     cardImage: "/images/activities/whoscall-openflat.png",
     startAt: "2026-11-17T10:00:00+08:00",
@@ -530,7 +530,7 @@ const allActivities: Activity[] = [
           "頒獎 11/17 16:40 攤位現場。發限動標註 Whoscall、竹梅 IG，送樂維根 40 g 高蛋白 1 包與 Whoscall 進階版 2 個月。",
       },
       {
-        title: "成績與即時榜",
+        title: "成績與排名",
         content:
           "以現場拳擊機顯示分數為準，由工作人員輸入 ID 登錄。可選本名或暱稱上榜。公開排名頁可輸入手機號碼查成績。",
       },
@@ -545,7 +545,7 @@ const allActivities: Activity[] = [
       "嚴禁助跑；只能用拳頭打，禁止腳踢、頭撞或持棍棒器械打擊",
       "確認周圍淨空、靶面復位後再出拳",
     ],
-    audienceNotes: ["須出示學生證與 Whoscall App", "即時榜：官網 /punchboard"],
+    audienceNotes: ["須出示學生證與 Whoscall App", "成績查詢：官網 /punchboard"],
     isScored: false,
     organizerIds: ["chumei-committee"],
     partnerIds: ["p-whoscall"],

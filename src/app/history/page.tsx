@@ -47,7 +47,7 @@ export default function HistoryPage() {
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <p className="text-sm font-bold text-brand-yellow">
-                        {isCurrent ? "本屆進行中" : `${year.year}`}
+                        {isCurrent ? "最新一屆" : `${year.year}`}
                       </p>
                       <h2 className="mt-1 text-2xl font-black md:text-3xl">
                         {year.name}
@@ -108,7 +108,7 @@ export default function HistoryPage() {
                         href="/scoreboard"
                         className="btn-dark-outline text-sm"
                       >
-                        目前比分
+                        完整比分
                       </Link>
                     </div>
                   )}
@@ -121,7 +121,7 @@ export default function HistoryPage() {
         <section className="mt-14">
           <h2 className="section-title display-title mb-2">2026 活動時間軸</h2>
           <p className="mb-6 text-muted">
-            本屆已登場與進行中的項目一覽。
+            從前哨戰、正賽到季後活動，依日期排列。
           </p>
           <ol className="relative space-y-8 border-l-4 border-brand-yellow pl-6">
             {yearTimeline.map((activity) => (

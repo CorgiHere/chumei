@@ -1,44 +1,51 @@
-type Counts = {
-  qingjiao: number;
-  jiaoqing: number;
-};
+import { corsOrigin } from "../punchboard/_shared";
+
+type Choice = "qingjiao" | "jiaoqing";
+type Counts = Record<Choice, number>;
+
+/** `dirty` means votes arrived since the last full recount, so the totals may be slightly off. */
+type Tally = Counts & { countedAt: number; votedAt: number; dirty: boolean };
+
+type ListedKey = { name: string; metadata?: { choice?: string } | null };
 
 type Env = {
   CHUMEI_VOTES?: {
     get(key: string): Promise<string | null>;
-    put(key: string, value: string): Promise<void>;
+    put(
+      key: string,
+      value: string,
+      options?: { expirationTtl?: number; metadata?: { choice: Choice } },
+    ): Promise<void>;
+    list(options: { prefix: string; cursor?: string }): Promise<{
+      keys: ListedKey[];
+      list_complete: boolean;
+      cursor?: string;
+    }>;
   };
 };
+
+type Store = NonNullable<Env["CHUMEI_VOTES"]>;
 
 type PagesContext = {
   request: Request;
   env: Env;
 };
 
-const COUNTS_KEY = "counts-v3";
+const TALLY_KEY = "counts-v4";
 const VOTER_PREFIX = "voter-v3:";
-const IP_PREFIX = "ip-v3:";
-const EMPTY: Counts = { qingjiao: 0, jiaoqing: 0 };
+const IP_PREFIX = "ip-v4:";
+const IP_TTL_SEC = 2 * 24 * 60 * 60;
+const IP_DAILY_LIMIT = 2;
 
-function corsOrigin(request: Request) {
-  const origin = request.headers.get("Origin");
-  if (!origin) return "https://chumei.org";
-  try {
-    const host = new URL(origin).hostname;
-    if (
-      host === "chumei.org" ||
-      host === "xn--eyqvve1quev2be32g7sbba230jtip1rbz09du88b.xyz" ||
-      host === "localhost" ||
-      host === "127.0.0.1" ||
-      host.endsWith(".github.io") ||
-      host.endsWith(".pages.dev")
-    ) {
-      return origin;
-    }
-  } catch {
-    /* ignore */
-  }
-  return "https://chumei.org";
+const RECOUNT_GAP_MS = 2 * 60 * 1000;
+const SETTLE_MS = 60 * 1000;
+const RECOUNT_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+
+const PUBLIC_CACHE_KEY = "https://chumei.org/api/path-vote/public-v1";
+const PUBLIC_CACHE_SEC = 10;
+
+function isChoice(value: unknown): value is Choice {
+  return value === "qingjiao" || value === "jiaoqing";
 }
 
 function json(request: Request, body: unknown, status = 200) {
@@ -50,25 +57,80 @@ function json(request: Request, body: unknown, status = 200) {
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type",
       "Cache-Control": "no-store",
+      Vary: "Origin",
     },
   });
 }
 
-async function readCounts(env: Env): Promise<{ counts: Counts; ready: boolean }> {
-  if (!env.CHUMEI_VOTES) return { counts: { ...EMPTY }, ready: false };
-  const raw = await env.CHUMEI_VOTES.get(COUNTS_KEY);
-  if (!raw) return { counts: { ...EMPTY }, ready: true };
+function publicCounts(tally: Counts) {
+  return { qingjiao: tally.qingjiao, jiaoqing: tally.jiaoqing };
+}
+
+async function readTally(store: Store): Promise<Tally | null> {
   try {
-    const parsed = JSON.parse(raw) as Partial<Counts>;
+    const raw = await store.get(TALLY_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<Tally>;
     return {
-      counts: {
-        qingjiao: Number(parsed.qingjiao) || 0,
-        jiaoqing: Number(parsed.jiaoqing) || 0,
-      },
-      ready: true,
+      qingjiao: Number(parsed.qingjiao) || 0,
+      jiaoqing: Number(parsed.jiaoqing) || 0,
+      countedAt: Number(parsed.countedAt) || 0,
+      votedAt: Number(parsed.votedAt) || 0,
+      dirty: parsed.dirty !== false,
     };
   } catch {
-    return { counts: { ...EMPTY }, ready: true };
+    return null;
+  }
+}
+
+/** Each voter's own record is the source of truth; the stored total is only a shortcut. */
+async function countVoters(store: Store): Promise<Counts> {
+  const counts: Counts = { qingjiao: 0, jiaoqing: 0 };
+  let cursor: string | undefined;
+  do {
+    const page = await store.list({ prefix: VOTER_PREFIX, cursor });
+    const choices = await Promise.all(
+      // Records written before metadata existed need a read of their value.
+      page.keys.map((key) => key.metadata?.choice ?? store.get(key.name)),
+    );
+    for (const choice of choices) if (isChoice(choice)) counts[choice] += 1;
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+  return counts;
+}
+
+function needsRecount(tally: Tally | null, now: number) {
+  if (!tally) return true;
+  const age = now - tally.countedAt;
+  return age > RECOUNT_MAX_AGE_MS || (tally.dirty && age > RECOUNT_GAP_MS);
+}
+
+async function currentTally(store: Store): Promise<Tally> {
+  const now = Date.now();
+  const tally = await readTally(store);
+  if (tally && !needsRecount(tally, now)) return tally;
+  try {
+    const votedAt = tally?.votedAt ?? 0;
+    const next: Tally = {
+      ...(await countVoters(store)),
+      countedAt: now,
+      votedAt,
+      // KV listings lag by up to a minute, so a very recent vote needs one more pass.
+      dirty: now - votedAt < SETTLE_MS,
+    };
+    await store.put(TALLY_KEY, JSON.stringify(next));
+    return next;
+  } catch (error) {
+    if (tally) return tally;
+    throw error;
+  }
+}
+
+async function purgePublicCache() {
+  try {
+    await caches.default.delete(new Request(PUBLIC_CACHE_KEY));
+  } catch {
+    /* ignore */
   }
 }
 
@@ -77,63 +139,92 @@ export async function onRequestOptions(context: PagesContext) {
 }
 
 export async function onRequestGet(context: PagesContext) {
-  const { counts, ready } = await readCounts(context.env);
-  return json(context.request, { ...counts, ready });
+  const { request, env } = context;
+  const store = env.CHUMEI_VOTES;
+  if (!store) return json(request, { qingjiao: 0, jiaoqing: 0, ready: false });
+
+  const cacheKey = new Request(PUBLIC_CACHE_KEY);
+  const cached = await caches.default.match(cacheKey).catch(() => undefined);
+  if (cached) return json(request, await cached.json());
+
+  try {
+    const body = { ...publicCounts(await currentTally(store)), ready: true };
+    await caches.default
+      .put(
+        cacheKey,
+        new Response(JSON.stringify(body), {
+          headers: {
+            "Content-Type": "application/json",
+            "Cache-Control": `public, max-age=${PUBLIC_CACHE_SEC}`,
+          },
+        }),
+      )
+      .catch(() => undefined);
+    return json(request, body);
+  } catch {
+    return json(request, { qingjiao: 0, jiaoqing: 0, ready: false }, 503);
+  }
 }
 
 export async function onRequestPost(context: PagesContext) {
   const { request, env } = context;
-  const { counts, ready } = await readCounts(env);
-  if (!ready || !env.CHUMEI_VOTES) {
-    return json(request, { ...counts, ready: false }, 503);
-  }
+  const store = env.CHUMEI_VOTES;
+  if (!store) return json(request, { ready: false }, 503);
 
   let payload: { choice?: string; voter?: string } = {};
   try {
-    payload = (await request.json()) as { choice?: string; voter?: string };
+    payload = (await request.json()) as typeof payload;
   } catch {
-    return json(request, { error: "invalid_json", ...counts, ready: true }, 400);
+    return json(request, { error: "invalid_json" }, 400);
   }
 
-  const choice = payload.choice;
-  const voter = payload.voter?.slice(0, 80);
-  if (choice !== "qingjiao" && choice !== "jiaoqing") {
-    return json(request, { error: "invalid_choice", ...counts, ready: true }, 400);
-  }
-  if (!voter) {
-    return json(request, { error: "missing_voter", ...counts, ready: true }, 400);
-  }
+  const choice = payload?.choice;
+  const voter = typeof payload?.voter === "string" ? payload.voter.slice(0, 80) : "";
+  if (!isChoice(choice)) return json(request, { error: "invalid_choice" }, 400);
+  if (!voter) return json(request, { error: "missing_voter" }, 400);
 
-  const voterKey = `${VOTER_PREFIX}${voter}`;
-  const previous = await env.CHUMEI_VOTES.get(voterKey);
-  if (previous === choice) {
-    return json(request, {
-      ...counts,
-      ready: true,
-      you: previous,
-      alreadyVoted: true,
-    });
+  try {
+    const tally = await currentTally(store);
+    const voterKey = `${VOTER_PREFIX}${voter}`;
+    const previous = await store.get(voterKey);
+    if (previous === choice) {
+      return json(request, {
+        ...publicCounts(tally),
+        ready: true,
+        you: choice,
+        alreadyVoted: true,
+      });
+    }
+
+    if (!isChoice(previous)) {
+      const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+      const ipKey = `${IP_PREFIX}${ip}:${new Date().toISOString().slice(0, 10)}`;
+      const used = Number(await store.get(ipKey)) || 0;
+      if (used >= IP_DAILY_LIMIT) {
+        return json(
+          request,
+          { error: "rate_limited", ...publicCounts(tally), ready: true },
+          429,
+        );
+      }
+      await store.put(ipKey, String(used + 1), { expirationTtl: IP_TTL_SEC });
+    }
+
+    // The voter record goes first: once it is saved, a recount can always recover the vote.
+    await store.put(voterKey, choice, { metadata: { choice } });
+
+    const latest = (await readTally(store)) ?? tally;
+    const next: Tally = { ...latest, votedAt: Date.now(), dirty: true };
+    if (isChoice(previous)) next[previous] = Math.max(0, next[previous] - 1);
+    next[choice] += 1;
+    try {
+      await store.put(TALLY_KEY, JSON.stringify(next));
+    } catch {
+      /* Simultaneous writes can be refused; the next recount includes this vote. */
+    }
+    await purgePublicCache();
+    return json(request, { ...publicCounts(next), ready: true, you: choice });
+  } catch {
+    return json(request, { error: "unavailable" }, 503);
   }
-
-  if (previous === "qingjiao" || previous === "jiaoqing") {
-    counts[previous] = Math.max(0, counts[previous] - 1);
-    counts[choice] += 1;
-    await env.CHUMEI_VOTES.put(COUNTS_KEY, JSON.stringify(counts));
-    await env.CHUMEI_VOTES.put(voterKey, choice);
-    return json(request, { ...counts, ready: true, you: choice });
-  }
-
-  const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
-  const ipKey = `${IP_PREFIX}${ip}:${new Date().toISOString().slice(0, 10)}`;
-  const ipCount = Number((await env.CHUMEI_VOTES.get(ipKey)) ?? "0");
-  if (ipCount >= 2) {
-    return json(request, { error: "rate_limited", ...counts, ready: true }, 429);
-  }
-
-  counts[choice] += 1;
-  await env.CHUMEI_VOTES.put(COUNTS_KEY, JSON.stringify(counts));
-  await env.CHUMEI_VOTES.put(voterKey, choice);
-  await env.CHUMEI_VOTES.put(ipKey, String(ipCount + 1));
-
-  return json(request, { ...counts, ready: true, you: choice });
 }

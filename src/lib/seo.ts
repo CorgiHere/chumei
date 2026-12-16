@@ -462,7 +462,7 @@ export function faqJsonLd() {
         name: "詐騙來電，Whoscall 開扁是什麼？",
         acceptedAnswer: {
           "@type": "Answer",
-          text: "2026 年 11 月 17 日竹梅賽與 Whoscall 合作的現場拳擊機活動。須先填報名表領 ID，成績即時出現在 chumei.org/punchboard，分男生組與女生組。",
+          text: "竹梅賽與 Whoscall 合作的現場拳擊機活動，2026 年 11 月 17 日於清大野台舉行，已經結束。男生組、女生組排行榜與個人成績可在 chumei.org/punchboard 查詢。",
         },
       },
       {

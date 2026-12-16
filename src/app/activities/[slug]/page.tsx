@@ -121,7 +121,7 @@ export default async function ActivityDetailPage({ params }: PageProps) {
             )}
             {isPunchboard && (
               <Link href={appPath("/punchboard")} className="btn-primary">
-                看即時榜
+                查看成績
               </Link>
             )}
             <a
@@ -146,7 +146,7 @@ export default async function ActivityDetailPage({ params }: PageProps) {
             {isPunchboard ? (
               <section>
                 <p className="max-w-[40em] text-lg">
-                  先填報名表，ID 會寄到信箱。現場憑學生證與 Whoscall App 上場，成績即時出現在官網排行榜。
+                  竹梅賽與 Whoscall 合作的拳擊機挑戰，11 月 17 日在清大野台舉行，活動已經結束。男女分組排名、校際總分對決與個人成績，都可以到成績頁查詢。
                 </p>
               </section>
             ) : (
