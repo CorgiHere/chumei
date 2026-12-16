@@ -1,11 +1,12 @@
 import Link from "next/link";
+import { getActivityBySlug } from "@/data/activities";
 import { siteConfig } from "@/data/site";
 import { appPath } from "@/lib/utils";
 
 const SCREAM = "12/21 23:50 清大大草坪 · 期末週大草坪大尖叫";
 
 const items = [
-  SCREAM,
+  ...(getActivityBySlug("lawn-scream-december")?.status === "upcoming" ? [SCREAM] : []),
   `2026 總錦標 交大 ${siteConfig.nycuScore}：${siteConfig.nthuScore} 清大`,
   "2027 雷霆活動規劃中",
   "學生自發 · 永遠以學生為核心",

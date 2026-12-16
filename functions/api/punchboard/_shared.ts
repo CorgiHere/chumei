@@ -62,7 +62,7 @@ export const PUBLIC_CACHE_CONTROL =
   "public, max-age=0, s-maxage=5, stale-while-revalidate=2";
 export const PUBLIC_CDN_CACHE_CONTROL =
   "public, max-age=5, stale-while-revalidate=2";
-export const PUBLIC_CACHE_KEY = "https://chumei.org/api/punchboard/public-v2";
+export const PUBLIC_CACHE_KEY = "https://chumei.org/api/punchboard/public-v3";
 
 export async function purgePublicBoardCache() {
   try {
@@ -462,6 +462,21 @@ function parseCue(raw: unknown): PunchCue | null {
   return { id, nonce, at: typeof item.at === "string" ? item.at.slice(0, 40) : "" };
 }
 
+/** Public responses carry only the name the player chose to show, never the legal name. */
+export function publicEntry(entry: ReturnType<typeof rank>[number]) {
+  return {
+    id: entry.id,
+    name: entry.name,
+    score: entry.score,
+    school: entry.school,
+    schoolOther: entry.schoolOther ?? "",
+    department: entry.department,
+    gender: entry.gender,
+    updatedAt: entry.updatedAt,
+    rank: entry.rank,
+  };
+}
+
 export function publicPayload(board: PunchBoard, ready: boolean) {
   const entries = board.entries.filter((entry) => !isDemoEntry(entry));
   return {
@@ -469,8 +484,8 @@ export function publicPayload(board: PunchBoard, ready: boolean) {
     eventName: board.eventName,
     endAt: board.endAt,
     updatedAt: board.updatedAt,
-    male: rank(entries, "male").slice(0, 10),
-    female: rank(entries, "female").slice(0, 10),
+    male: rank(entries, "male").slice(0, 10).map(publicEntry),
+    female: rank(entries, "female").slice(0, 10).map(publicEntry),
     cue: board.cue ?? null,
   };
 }

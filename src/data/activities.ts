@@ -2,7 +2,7 @@ import type { Activity } from "@/types";
 import { venues } from "./venues";
 import { siteConfig } from "./site";
 
-export const activities: Activity[] = [
+const allActivities: Activity[] = [
   {
     id: "act-01",
     slug: "kong-vs-godzilla",
@@ -583,6 +583,15 @@ export const activities: Activity[] = [
     ],
   },
 ];
+
+/** Upcoming activities read as finished once endAt passes; deploys rebuild after the event. */
+export const activities: Activity[] = allActivities.map((activity) =>
+  activity.status === "upcoming" &&
+  activity.endAt &&
+  Date.now() >= Date.parse(activity.endAt)
+    ? { ...activity, status: "finished" }
+    : activity,
+);
 
 export function getActivityBySlug(slug: string): Activity | undefined {
   return activities.find((a) => a.slug === slug);

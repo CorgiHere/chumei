@@ -4,7 +4,7 @@ import {
   normalizePhone,
   normalizePlayerId,
   phonesFromContact,
-  punchDisplayName,
+  publicEntry,
   rank,
   readBoard,
   readRoster,
@@ -16,6 +16,24 @@ type PagesContext = {
   env: PunchEnv;
 };
 
+const LOOKUP_LIMIT = 20;
+const LOOKUP_WINDOW_SEC = 15 * 60;
+
+/** Counts lookups per IP. A KV failure must not take the lookup down. */
+async function overLimit(request: Request, env: PunchEnv) {
+  if (!env.CHUMEI_VOTES) return false;
+  const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+  const key = `punchboard-lookup-rl-v1:${ip}`;
+  try {
+    const n = Number.parseInt((await env.CHUMEI_VOTES.get(key)) ?? "0", 10) || 0;
+    if (n >= LOOKUP_LIMIT) return true;
+    await env.CHUMEI_VOTES.put(key, String(n + 1), { expirationTtl: LOOKUP_WINDOW_SEC });
+  } catch {
+    /* ignore */
+  }
+  return false;
+}
+
 export async function onRequestOptions(context: PagesContext) {
   return json(context.request, {});
 }
@@ -25,6 +43,13 @@ export async function onRequestGet(context: PagesContext) {
   if (phone.length < 9) {
     return json(context.request, { error: "missing_phone" }, 400, {
       "Cache-Control": "no-store",
+    });
+  }
+
+  if (await overLimit(context.request, context.env)) {
+    return json(context.request, { error: "rate_limited" }, 429, {
+      "Cache-Control": "no-store",
+      "Retry-After": String(LOOKUP_WINDOW_SEC),
     });
   }
 
@@ -48,9 +73,9 @@ export async function onRequestGet(context: PagesContext) {
     const hit = rank(live, registrant.gender).find(
       (row) => normalizePlayerId(row.id) === normalizePlayerId(registrant.id),
     );
-    return hit && hit.score >= 1 ? [{ registrant, hit }] : [];
+    return hit && hit.score >= 1 ? [hit] : [];
   });
-  rankedHits.sort((a, b) => b.hit.score - a.hit.score);
+  rankedHits.sort((a, b) => b.score - a.score);
   const picked = rankedHits[0];
   if (!picked) {
     return json(context.request, { error: "no_score" }, 404, {
@@ -58,25 +83,7 @@ export async function onRequestGet(context: PagesContext) {
     });
   }
 
-  const { registrant, hit } = picked;
-  return json(
-    context.request,
-    {
-      ok: true,
-      id: hit.id,
-      name: punchDisplayName(hit) || punchDisplayName(registrant),
-      score: hit.score,
-      school: hit.school,
-      schoolOther: hit.schoolOther ?? "",
-      department: hit.department,
-      gender: hit.gender,
-      rank: hit.rank,
-      updatedAt: hit.updatedAt,
-      legalName: registrant.legalName,
-      nickname: registrant.nickname,
-      nameMode: hit.nameMode ?? registrant.nameMode,
-    },
-    200,
-    { "Cache-Control": "no-store" },
-  );
+  return json(context.request, { ok: true, ...publicEntry(picked) }, 200, {
+    "Cache-Control": "no-store",
+  });
 }

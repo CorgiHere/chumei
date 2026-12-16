@@ -4,6 +4,10 @@ on:
   push:
     branches: [main, master]
   workflow_dispatch:
+  schedule:
+    # 12/22 00:20 and 02:20 Taipei: rebuild so the 12/21 lawn scream shows as finished.
+    # The second run covers GitHub dropping the first. Safe to delete afterwards.
+    - cron: "20 16,18 21 12 *"
 
 permissions:
   contents: read

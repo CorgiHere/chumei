@@ -899,10 +899,11 @@ function ScoreLookup({ onFound }: { onFound: (entry: RankedPunchEntry) => void }
         gender?: PunchGender;
         rank?: number;
         updatedAt?: string;
-        legalName?: string;
-        nickname?: string;
-        nameMode?: "legal" | "nick";
       };
+      if (res.status === 429) {
+        setError("查詢太頻繁，請 15 分鐘後再試。");
+        return;
+      }
       if (data.error === "no_score") {
         setError("這個號碼還沒有成績。");
         return;
@@ -925,9 +926,6 @@ function ScoreLookup({ onFound }: { onFound: (entry: RankedPunchEntry) => void }
         gender: data.gender,
         updatedAt: data.updatedAt ?? "",
         rank: Number(data.rank) || 99,
-        legalName: data.legalName,
-        nickname: data.nickname,
-        nameMode: data.nameMode,
       });
     } catch {
       setError("查詢失敗，請稍後再試。");
