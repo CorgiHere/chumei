@@ -38,30 +38,16 @@ export function storeChoice(choice: PathChoice) {
   window.localStorage.setItem(PATH_VOTE_STORAGE_KEY, choice);
 }
 
-export function clearStoredChoice() {
-  window.localStorage.removeItem(PATH_VOTE_STORAGE_KEY);
-}
-
-export function getOrCreateVoterId(): string {
+/** Id given to browsers that voted before Google sign-in; new visitors have none. */
+export function readLegacyVoterId(): string {
   if (typeof window === "undefined") return "";
-  const fromStore = window.localStorage.getItem(PATH_VOTE_VOTER_KEY);
-  const fromCookie = readCookie(PATH_VOTE_COOKIE);
-  const id =
-    fromStore ||
-    fromCookie ||
-    window.crypto.randomUUID?.() ||
-    `v-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  window.localStorage.setItem(PATH_VOTE_VOTER_KEY, id);
-  writeCookie(PATH_VOTE_COOKIE, id);
-  return id;
+  return (
+    window.localStorage.getItem(PATH_VOTE_VOTER_KEY) || readCookie(PATH_VOTE_COOKIE) || ""
+  );
 }
 
 function readCookie(name: string) {
   const prefix = `${name}=`;
   const hit = document.cookie.split("; ").find((part) => part.startsWith(prefix));
   return hit ? decodeURIComponent(hit.slice(prefix.length)) : null;
-}
-
-function writeCookie(name: string, value: string) {
-  document.cookie = `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=31536000; SameSite=Lax`;
 }

@@ -1,17 +1,19 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   emptyCounts,
-  getOrCreateVoterId,
   getVoteEndpoint,
   PATH_OPTIONS,
+  readLegacyVoterId,
   readStoredChoice,
   storeChoice,
   type PathChoice,
   type PathVoteCounts,
 } from "@/lib/path-vote";
-import { cn, withBasePath } from "@/lib/utils";
+import { appPath, cn, withBasePath } from "@/lib/utils";
+import { GoogleSignIn } from "./GoogleSignIn";
 import { useSchoolOrder } from "./SchoolOrder";
 
 const REFRESH_MS = 20_000;
@@ -29,9 +31,9 @@ const CARD_ART = {
 
 const TICKER = [
   "一徑各表，沒有共識",
-  "清交人限定投票",
+  "一個 Google 帳號一票",
   "即時票數公開",
-  "隨時可改票",
+  "投出不能更改",
 ];
 
 const TICKER_LOOP = Array.from({ length: TICKER.length * 3 }, (_, i) => ({
@@ -58,26 +60,44 @@ async function fetchCounts(): Promise<PathVoteCounts | null> {
   }
 }
 
-async function submitVote(choice: PathChoice): Promise<PathVoteCounts | null> {
+type VoteResult =
+  | { ok: true; counts: PathVoteCounts; you: PathChoice; alreadyVoted: boolean }
+  | { ok: false; error: string };
+
+async function submitVote(choice: PathChoice, credential: string): Promise<VoteResult> {
+  let voter = "";
+  try {
+    voter = readLegacyVoterId();
+  } catch {
+    // Browser storage can be disabled; the Google account alone is enough.
+  }
   try {
     const res = await fetch(getVoteEndpoint(), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ choice, voter: getOrCreateVoterId() }),
+      body: JSON.stringify({ choice, credential, voter }),
     });
-    if (!res.ok) return null;
-    const data = (await res.json()) as Partial<PathVoteCounts>;
-    if (data.ready === false) return null;
-    if (typeof data.qingjiao !== "number" || typeof data.jiaoqing !== "number") {
-      return null;
+    const data = (await res.json()) as Partial<PathVoteCounts> & {
+      you?: PathChoice;
+      alreadyVoted?: boolean;
+      error?: string;
+    };
+    if (
+      !res.ok ||
+      typeof data.qingjiao !== "number" ||
+      typeof data.jiaoqing !== "number" ||
+      !data.you
+    ) {
+      return { ok: false, error: data.error ?? "unavailable" };
     }
     return {
-      qingjiao: data.qingjiao,
-      jiaoqing: data.jiaoqing,
-      ready: true,
+      ok: true,
+      counts: { qingjiao: data.qingjiao, jiaoqing: data.jiaoqing, ready: true },
+      you: data.you,
+      alreadyVoted: data.alreadyVoted === true,
     };
   } catch {
-    return null;
+    return { ok: false, error: "unavailable" };
   }
 }
 
@@ -90,11 +110,13 @@ export function PathVote({ headingLevel = "h2" }: { headingLevel?: "h1" | "h2" }
   const [counts, setCounts] = useState<PathVoteCounts>(emptyCounts());
   const [choice, setChoice] = useState<PathChoice | null>(null);
   const [hydrated, setHydrated] = useState(false);
+  const [picked, setPicked] = useState<PathChoice | null>(null);
   const [pendingChoice, setPendingChoice] = useState<PathChoice | null>(null);
   const [notice, setNotice] = useState("");
   const [checkedCounts, setCheckedCounts] = useState(false);
   const voteVersion = useRef(0);
   const votingRef = useRef(false);
+  const votedRef = useRef(false);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -139,31 +161,52 @@ export function PathVote({ headingLevel = "h2" }: { headingLevel?: "h1" | "h2" }
   const qingShare = total === 0 ? 50 : (counts.qingjiao / total) * 100;
   const Heading = headingLevel;
 
-  async function vote(next: PathChoice) {
-    if (votingRef.current || !hydrated || choice === next) return;
+  function pick(next: PathChoice) {
+    if (votingRef.current || !hydrated || choice) return;
+    setPicked(next);
+    setNotice("");
+  }
+
+  async function vote(next: PathChoice, credential: string) {
+    if (votingRef.current || votedRef.current) return;
     votingRef.current = true;
     voteVersion.current += 1;
     setPendingChoice(next);
     setNotice("");
 
-    const live = await submitVote(next);
-    if (live) {
-      setCounts(live);
-      setChoice(next);
-      setNotice(`已投給${PATH_OPTIONS[next].name}。你可以隨時改票。`);
+    const result = await submitVote(next, credential);
+    if (result.ok) {
+      votedRef.current = true;
+      setCounts(result.counts);
+      setChoice(result.you);
+      setPicked(null);
+      setNotice(
+        result.alreadyVoted
+          ? `你之前已經投給${PATH_OPTIONS[result.you].name}，每人只能投一次。`
+          : `已投給${PATH_OPTIONS[result.you].name}，謝謝你的一票。`,
+      );
       try {
-        storeChoice(next);
-        setOrder(next);
+        storeChoice(result.you);
+        setOrder(result.you);
       } catch {
         // The server has already accepted this vote.
       }
     } else {
-      setNotice("投票未能確認，請再試一次。");
+      setNotice(
+        result.error === "login_invalid"
+          ? "Google 登入已失效，請再登入一次。"
+          : "投票沒有送出，請稍後再試一次。",
+      );
     }
 
     votingRef.current = false;
     setPendingChoice(null);
   }
+
+  const locked = choice !== null;
+  const status = pendingChoice
+    ? `正在送出${PATH_OPTIONS[pendingChoice].name}的投票…`
+    : notice || (choice ? `你已經投給${PATH_OPTIONS[choice].name}，每人只能投一次。` : "");
 
   return (
     <div data-keep-order>
@@ -178,21 +221,38 @@ export function PathVote({ headingLevel = "h2" }: { headingLevel?: "h1" | "h2" }
           <ChoiceCard
             side="qingjiao"
             selected={choice === "qingjiao"}
-            busy={!hydrated || pendingChoice !== null}
-            onVote={() => vote("qingjiao")}
+            picked={picked === "qingjiao"}
+            busy={!hydrated || locked || pendingChoice !== null}
+            onPick={() => pick("qingjiao")}
           />
           <Versus />
           <ChoiceCard
             side="jiaoqing"
             selected={choice === "jiaoqing"}
-            busy={!hydrated || pendingChoice !== null}
-            onVote={() => vote("jiaoqing")}
+            picked={picked === "jiaoqing"}
+            busy={!hydrated || locked || pendingChoice !== null}
+            onPick={() => pick("jiaoqing")}
           />
         </div>
 
         <p role="status" className="mt-3 min-h-7 text-sm text-chalk">
-          {pendingChoice ? `正在送出${PATH_OPTIONS[pendingChoice].name}的投票…` : notice}
+          {status}
         </p>
+
+        {picked && !locked && !pendingChoice ? (
+          <div className="mt-2 mb-6 border-l-4 border-brand-yellow bg-dark-gray p-5">
+            <p className="font-bold">
+              你選了{PATH_OPTIONS[picked].name}。用 Google 登入後會直接投出，不能更改。
+            </p>
+            <p className="mt-1 mb-4 text-sm text-muted">
+              登入只用來確認一個帳號投一次，我們不會儲存你的姓名或信箱。{" "}
+              <Link href={appPath("/privacy")} className="underline underline-offset-4">
+                隱私權政策
+              </Link>
+            </p>
+            <GoogleSignIn onCredential={(credential) => void vote(picked, credential)} />
+          </div>
+        ) : null}
 
         <div className="mt-2 space-y-3">
           <div className="grid grid-cols-2 gap-3 text-sm text-chalk">
@@ -255,13 +315,15 @@ function Versus() {
 function ChoiceCard({
   side,
   selected,
+  picked,
   busy,
-  onVote,
+  onPick,
 }: {
   side: PathChoice;
   selected: boolean;
+  picked: boolean;
   busy: boolean;
-  onVote: () => void;
+  onPick: () => void;
 }) {
   const isQing = side === "qingjiao";
   const prefix = isQing ? "清交" : "交清";
@@ -270,17 +332,19 @@ function ChoiceCard({
   return (
     <button
       type="button"
-      onClick={onVote}
-      aria-disabled={busy || selected}
-      aria-pressed={selected}
-      aria-label={selected ? `已投${prefix}小徑` : `投給${prefix}小徑`}
+      onClick={onPick}
+      aria-disabled={busy}
+      aria-pressed={selected || picked}
+      aria-label={selected ? `已投${prefix}小徑` : `選擇${prefix}小徑`}
       className={cn(
         "relative isolate flex min-h-[176px] items-center justify-center overflow-hidden rounded-[20px] border px-8 py-12 text-white transition-colors md:min-h-[220px]",
         selected
           ? isQing
             ? "border-nthu bg-nthu"
             : "border-nycu bg-nycu"
-          : "border-white/25 bg-[#161616] hover:border-white/40",
+          : picked
+            ? "border-brand-yellow bg-[#161616]"
+            : "border-white/25 bg-[#161616] hover:border-white/40",
       )}
     >
       <img

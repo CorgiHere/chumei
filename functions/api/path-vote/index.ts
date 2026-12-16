@@ -1,6 +1,7 @@
+import type { PathChoice as Choice } from "../../../src/lib/path-vote";
+import { accountIdFor } from "../_google-auth";
 import { corsOrigin } from "../punchboard/_shared";
 
-type Choice = "qingjiao" | "jiaoqing";
 type Counts = Record<Choice, number>;
 
 /** `dirty` means votes arrived since the last full recount, so the totals may be slightly off. */
@@ -14,7 +15,7 @@ type Env = {
     put(
       key: string,
       value: string,
-      options?: { expirationTtl?: number; metadata?: { choice: Choice } },
+      options?: { metadata?: { choice: Choice } },
     ): Promise<void>;
     list(options: { prefix: string; cursor?: string }): Promise<{
       keys: ListedKey[];
@@ -32,10 +33,10 @@ type PagesContext = {
 };
 
 const TALLY_KEY = "counts-v4";
-const VOTER_PREFIX = "voter-v3:";
-const IP_PREFIX = "ip-v4:";
-const IP_TTL_SEC = 2 * 24 * 60 * 60;
-const IP_DAILY_LIMIT = 2;
+/** One record per Google account, keyed by a hash so no account id, name or email is stored. */
+const ACCOUNT_PREFIX = "voter-g1:";
+/** Votes cast per browser before Google sign-in. Still counted, never written again. */
+const LEGACY_PREFIX = "voter-v3:";
 
 const RECOUNT_GAP_MS = 2 * 60 * 1000;
 const SETTLE_MS = 60 * 1000;
@@ -86,16 +87,18 @@ async function readTally(store: Store): Promise<Tally | null> {
 /** Each voter's own record is the source of truth; the stored total is only a shortcut. */
 async function countVoters(store: Store): Promise<Counts> {
   const counts: Counts = { qingjiao: 0, jiaoqing: 0 };
-  let cursor: string | undefined;
-  do {
-    const page = await store.list({ prefix: VOTER_PREFIX, cursor });
-    const choices = await Promise.all(
-      // Records written before metadata existed need a read of their value.
-      page.keys.map((key) => key.metadata?.choice ?? store.get(key.name)),
-    );
-    for (const choice of choices) if (isChoice(choice)) counts[choice] += 1;
-    cursor = page.list_complete ? undefined : page.cursor;
-  } while (cursor);
+  for (const prefix of [LEGACY_PREFIX, ACCOUNT_PREFIX]) {
+    let cursor: string | undefined;
+    do {
+      const page = await store.list({ prefix, cursor });
+      const choices = await Promise.all(
+        // Records written before metadata existed need a read of their value.
+        page.keys.map((key) => key.metadata?.choice ?? store.get(key.name)),
+      );
+      for (const choice of choices) if (isChoice(choice)) counts[choice] += 1;
+      cursor = page.list_complete ? undefined : page.cursor;
+    } while (cursor);
+  }
   return counts;
 }
 
@@ -171,7 +174,7 @@ export async function onRequestPost(context: PagesContext) {
   const store = env.CHUMEI_VOTES;
   if (!store) return json(request, { ready: false }, 503);
 
-  let payload: { choice?: string; voter?: string } = {};
+  let payload: { choice?: unknown; credential?: unknown; voter?: unknown } | null = {};
   try {
     payload = (await request.json()) as typeof payload;
   } catch {
@@ -179,43 +182,38 @@ export async function onRequestPost(context: PagesContext) {
   }
 
   const choice = payload?.choice;
-  const voter = typeof payload?.voter === "string" ? payload.voter.slice(0, 80) : "";
+  const credential = payload?.credential;
+  const legacyId = typeof payload?.voter === "string" ? payload.voter.slice(0, 80) : "";
   if (!isChoice(choice)) return json(request, { error: "invalid_choice" }, 400);
-  if (!voter) return json(request, { error: "missing_voter" }, 400);
+  if (typeof credential !== "string" || !credential) {
+    return json(request, { error: "login_required" }, 401);
+  }
 
   try {
-    const tally = await currentTally(store);
-    const voterKey = `${VOTER_PREFIX}${voter}`;
-    const previous = await store.get(voterKey);
-    if (previous === choice) {
+    const account = await accountIdFor("path-vote", credential);
+    if (!account) return json(request, { error: "login_invalid" }, 401);
+
+    const key = `${ACCOUNT_PREFIX}${account}`;
+    const [tally, byAccount, byBrowser] = await Promise.all([
+      currentTally(store),
+      store.get(key),
+      legacyId ? store.get(`${LEGACY_PREFIX}${legacyId}`) : null,
+    ]);
+    const previous = [byAccount, byBrowser].find(isChoice);
+    if (previous) {
       return json(request, {
         ...publicCounts(tally),
         ready: true,
-        you: choice,
+        you: previous,
         alreadyVoted: true,
       });
     }
 
-    if (!isChoice(previous)) {
-      const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
-      const ipKey = `${IP_PREFIX}${ip}:${new Date().toISOString().slice(0, 10)}`;
-      const used = Number(await store.get(ipKey)) || 0;
-      if (used >= IP_DAILY_LIMIT) {
-        return json(
-          request,
-          { error: "rate_limited", ...publicCounts(tally), ready: true },
-          429,
-        );
-      }
-      await store.put(ipKey, String(used + 1), { expirationTtl: IP_TTL_SEC });
-    }
-
     // The voter record goes first: once it is saved, a recount can always recover the vote.
-    await store.put(voterKey, choice, { metadata: { choice } });
+    await store.put(key, choice, { metadata: { choice } });
 
     const latest = (await readTally(store)) ?? tally;
     const next: Tally = { ...latest, votedAt: Date.now(), dirty: true };
-    if (isChoice(previous)) next[previous] = Math.max(0, next[previous] - 1);
     next[choice] += 1;
     try {
       await store.put(TALLY_KEY, JSON.stringify(next));
