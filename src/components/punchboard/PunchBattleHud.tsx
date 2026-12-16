@@ -135,8 +135,8 @@ export function PunchBattleHud({
         <SchoolPanel side={right} />
       </div>
       <p className="punch-px-foot">
-        <span>以各組前 10 名積分計算</span>
-        <span title="各校男生組與女生組前 10 名分數加總，總分為兩組合計">
+        <span>各校男女組前 3 名加總</span>
+        <span title="兩校各取男生組與女生組前 3 名分數加總，總分為兩組合計">
           <PixelInfoIcon />
         </span>
       </p>

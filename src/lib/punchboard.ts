@@ -35,6 +35,8 @@ export type PunchCue = {
   nonce: string;
 };
 
+export type PunchBattle = Record<"NTHU" | "NYCU", Record<PunchGender, number>>;
+
 export type PunchboardPayload = {
   ready: boolean;
   eventName: string;
@@ -42,6 +44,8 @@ export type PunchboardPayload = {
   updatedAt: string;
   male: RankedPunchEntry[];
   female: RankedPunchEntry[];
+  /** null when the API predates this field; the page hides the battle instead of showing 0. */
+  battle: PunchBattle | null;
   cue?: PunchCue | null;
 };
 
@@ -118,6 +122,7 @@ export function emptyPunchboard(): PunchboardPayload {
     updatedAt: "",
     male: [],
     female: [],
+    battle: { NTHU: { male: 0, female: 0 }, NYCU: { male: 0, female: 0 } },
     cue: null,
   };
 }

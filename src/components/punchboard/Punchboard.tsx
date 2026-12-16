@@ -15,6 +15,7 @@ import {
   punchSchoolDisplay,
   uniqueByPerson,
   type PunchboardPayload,
+  type PunchBattle,
   type PunchCue,
   type PunchGender,
   type PunchSchool,
@@ -80,6 +81,7 @@ function parseBoard(data: Partial<PunchboardPayload>): PunchboardPayload | null 
     updatedAt: typeof data.updatedAt === "string" ? data.updatedAt : "",
     male: rankGender(asRanked(data.male, "male")),
     female: rankGender(asRanked(data.female, "female")),
+    battle: parseBattle(data.battle),
     cue: parsePunchCue(data.cue),
   };
 }
@@ -125,8 +127,14 @@ function formatScore(n: number) {
   return n.toLocaleString("en-US");
 }
 
-function schoolTotal(rows: RankedPunchEntry[], school: PunchSchool) {
-  return rows.filter((row) => row.school === school).reduce((sum, row) => sum + row.score, 0);
+function parseBattle(raw: unknown): PunchBattle | null {
+  if (!raw || typeof raw !== "object") return null;
+  const data = raw as Partial<Record<"NTHU" | "NYCU", Partial<Record<PunchGender, number>>>>;
+  const side = (school: "NTHU" | "NYCU") => ({
+    male: Number(data[school]?.male) || 0,
+    female: Number(data[school]?.female) || 0,
+  });
+  return { NTHU: side("NTHU"), NYCU: side("NYCU") };
 }
 
 function boardSlots(rows: RankedPunchEntry[]): Array<RankedPunchEntry | null> {
@@ -548,25 +556,21 @@ function RankRow({
 }
 
 function TeamBattle({
-  male,
-  female,
+  battle,
   arcade,
 }: {
-  male: RankedPunchEntry[];
-  female: RankedPunchEntry[];
+  battle: PunchBattle;
   arcade: string;
 }) {
   const [left, right] = useSchoolSides(
     {
       label: "清大",
-      male: schoolTotal(male, "NTHU"),
-      female: schoolTotal(female, "NTHU"),
+      ...battle.NTHU,
       tone: "nthu" as const,
     },
     {
       label: "交大",
-      male: schoolTotal(male, "NYCU"),
-      female: schoolTotal(female, "NYCU"),
+      ...battle.NYCU,
       tone: "nycu" as const,
     },
   );
@@ -818,7 +822,7 @@ export function Punchboard({ headingLevel = "h1" }: { headingLevel?: "h1" | "h2"
           />
         </div>
         <div id="team-battle" className="scroll-mt-24">
-          <TeamBattle male={board.male} female={board.female} arcade={arcade} />
+          {board.battle ? <TeamBattle battle={board.battle} arcade={arcade} /> : null}
         </div>
         <div className="mt-4 grid grid-cols-2 gap-3">
           <button

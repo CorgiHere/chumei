@@ -55,8 +55,19 @@ function fromPayload(data: Partial<SiteFlagsPayload>) {
   };
 }
 
+function loginErrorMessage(error: string | undefined) {
+  if (error === "rate_limited") return "嘗試太多次，請 15 分鐘後再試。";
+  if (error === "admin_unconfigured") return "後台尚未設定密碼。";
+  if (error === "mail_unconfigured") return "驗證碼寄不出來，請在 Cloudflare 設定 RESEND_API_KEY。";
+  if (error === "bad_login") return "密碼或驗證碼不對，或驗證碼已過期。";
+  return "無法登入，請在 chumei.org 開啟此頁再試一次。";
+}
+
 export function SiteFlagsAdmin() {
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
   const [authed, setAuthed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<FlagKey | null>(null);
@@ -104,20 +115,36 @@ export function SiteFlagsAdmin() {
   async function login(e: FormEvent) {
     e.preventDefault();
     setError("");
-    const res = await adminFetch({
-      method: "POST",
-      body: JSON.stringify({ action: "login", password }),
-    });
-    if (!res.ok) {
-      setError(res.status === 503 ? "後台尚未設定密碼。" : "密碼不對。");
-      return;
-    }
-    setPassword("");
-    setAuthed(true);
-    const next = await adminFetch();
-    if (next.ok) {
-      const data = (await next.json()) as Partial<SiteFlagsPayload>;
-      setFlags(fromPayload(data));
+    setSigningIn(true);
+    try {
+      const res = await adminFetch({
+        method: "POST",
+        body: JSON.stringify(
+          codeSent ? { action: "login", password, code } : { action: "challenge", password },
+        ),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        setError(loginErrorMessage(data.error));
+        return;
+      }
+      if (!codeSent) {
+        setCodeSent(true);
+        return;
+      }
+      setPassword("");
+      setCode("");
+      setCodeSent(false);
+      const next = await adminFetch();
+      if (next.ok) {
+        const data = (await next.json()) as Partial<SiteFlagsPayload>;
+        setFlags(fromPayload(data));
+      }
+      setAuthed(true);
+    } catch {
+      setError(loginErrorMessage(undefined));
+    } finally {
+      setSigningIn(false);
     }
   }
 
@@ -174,13 +201,55 @@ export function SiteFlagsAdmin() {
           type="password"
           autoComplete="current-password"
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            setCodeSent(false);
+            setCode("");
+          }}
           className="w-full border-2 border-white/20 bg-ink px-3 py-3 text-chalk outline-none focus:border-brand-yellow"
         />
+        {codeSent ? (
+          <>
+            <p role="status" className="text-sm text-brand-yellow">
+              密碼正確的話，驗證碼已寄到籌委會信箱，10 分鐘內有效。
+            </p>
+            <label className="block text-sm font-bold" htmlFor="manage-code">
+              驗證碼
+            </label>
+            <input
+              id="manage-code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              className="w-full border-2 border-white/20 bg-ink px-3 py-3 text-chalk outline-none focus:border-brand-yellow"
+            />
+          </>
+        ) : null}
         {error ? <p className="text-sm text-danger">{error}</p> : null}
-        <button type="submit" className="btn-primary">
-          進入後台
-        </button>
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="submit"
+            className="btn-primary"
+            disabled={signingIn || !password || (codeSent && code.length !== 6)}
+          >
+            {signingIn ? "處理中…" : codeSent ? "進入後台" : "寄送驗證碼"}
+          </button>
+          {codeSent ? (
+            <button
+              type="button"
+              className="btn-dark-outline"
+              onClick={() => {
+                setCodeSent(false);
+                setCode("");
+                setError("");
+              }}
+            >
+              重新寄送
+            </button>
+          ) : null}
+        </div>
       </form>
     );
   }

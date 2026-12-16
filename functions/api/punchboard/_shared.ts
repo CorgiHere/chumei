@@ -62,7 +62,7 @@ export const PUBLIC_CACHE_CONTROL =
   "public, max-age=0, s-maxage=5, stale-while-revalidate=2";
 export const PUBLIC_CDN_CACHE_CONTROL =
   "public, max-age=5, stale-while-revalidate=2";
-export const PUBLIC_CACHE_KEY = "https://chumei.org/api/punchboard/public-v3";
+export const PUBLIC_CACHE_KEY = "https://chumei.org/api/punchboard/public-v4";
 
 export async function purgePublicBoardCache() {
   try {
@@ -477,6 +477,21 @@ export function publicEntry(entry: ReturnType<typeof rank>[number]) {
   };
 }
 
+const BATTLE_TOP = 3;
+
+/** School battle: each school's best three per gender, even when they sit outside the top 10. */
+function battleTotals(entries: PunchEntry[]) {
+  const total = (school: School, gender: Gender) =>
+    rank(entries, gender)
+      .filter((row) => row.school === school)
+      .slice(0, BATTLE_TOP)
+      .reduce((sum, row) => sum + row.score, 0);
+  return {
+    NTHU: { male: total("NTHU", "male"), female: total("NTHU", "female") },
+    NYCU: { male: total("NYCU", "male"), female: total("NYCU", "female") },
+  };
+}
+
 export function publicPayload(board: PunchBoard, ready: boolean) {
   const entries = board.entries.filter((entry) => !isDemoEntry(entry));
   return {
@@ -486,6 +501,7 @@ export function publicPayload(board: PunchBoard, ready: boolean) {
     updatedAt: board.updatedAt,
     male: rank(entries, "male").slice(0, 10).map(publicEntry),
     female: rank(entries, "female").slice(0, 10).map(publicEntry),
+    battle: battleTotals(entries),
     cue: board.cue ?? null,
   };
 }

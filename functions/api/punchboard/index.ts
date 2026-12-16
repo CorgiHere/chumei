@@ -39,8 +39,8 @@ export async function onRequestGet(context: PagesContext) {
 
   const { board, ready } = await readBoard(context.env);
   const payload = publicPayload(board, ready);
-  // "p2": payload without legal names; keeps browsers from revalidating older bodies.
-  const etag = `"p2-${board.version}-${board.updatedAt}"`;
+  // "p3": bump when the payload shape changes so browsers do not reuse older bodies.
+  const etag = `"p3-${board.version}-${board.updatedAt}"`;
   if (context.request.headers.get("If-None-Match") === etag) {
     return new Response(null, {
       status: 304,

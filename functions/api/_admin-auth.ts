@@ -1,5 +1,5 @@
+/** Legacy 14-day cookie. No longer accepted; kept only so sign-in and sign-out clear it. */
 export const ADMIN_COOKIE = "chumei-punch-admin";
-export const ADMIN_TOKEN_MSG = "punch-admin-v1";
 
 export function cookieHeader(request: Request, value: string, maxAge: number) {
   const parts = [
@@ -39,10 +39,6 @@ export function readNamedCookie(request: Request, name: string) {
   return hit ? decodeURIComponent(hit.slice(prefix.length)) : "";
 }
 
-function readCookie(request: Request) {
-  return readNamedCookie(request, ADMIN_COOKIE);
-}
-
 export function namedCookieHeader(
   request: Request,
   name: string,
@@ -60,12 +56,4 @@ export function namedCookieHeader(
   ];
   if (new URL(request.url).protocol === "https:") parts.push("Secure");
   return parts.join("; ");
-}
-
-export async function isAuthed(request: Request, secret: string) {
-  if (!secret) return false;
-  const token = readCookie(request);
-  if (!token) return false;
-  const expected = await hmacHex(secret, ADMIN_TOKEN_MSG);
-  return timingSafeEqual(token, expected);
 }

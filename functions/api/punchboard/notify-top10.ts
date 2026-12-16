@@ -159,7 +159,11 @@ export async function notifyTop10IfChanged(
 
 export const ADMIN_OTP_TO = "chu.mei.committee@gmail.com";
 
-export async function sendAdminOtp(env: PunchEnv, code: string): Promise<MailAttempt> {
+export async function sendAdminOtp(
+  env: PunchEnv,
+  code: string,
+  label: string,
+): Promise<MailAttempt> {
   try {
     if (!env.RESEND_API_KEY && !env.PUNCHBOARD_MAIL_WEBHOOK) {
       return { mailed: "skipped" };
@@ -167,9 +171,9 @@ export async function sendAdminOtp(env: PunchEnv, code: string): Promise<MailAtt
     const sent = await deliver(
       env,
       ADMIN_OTP_TO,
-      "[後台] 拳擊機登入驗證碼",
+      `[後台] ${label}登入驗證碼`,
       [
-        "拳擊機後台這次登入的驗證碼：",
+        `${label}這次登入的驗證碼：`,
         code,
         "",
         "10 分鐘內有效，用過即失效。每次進入後台都會寄新的驗證碼。",

@@ -1,22 +1,23 @@
 import {
-  ADMIN_TOKEN_MSG,
-  cookieHeader,
-  hmacHex,
-  isAuthed,
-  timingSafeEqual,
-} from "../../_admin-auth";
+  MANAGE_SCOPE,
+  completeOtpLogin,
+  destroySession,
+  isPunchAuthed,
+  originAllowed,
+  startOtpChallenge,
+} from "../../punchboard/_admin-session";
+import type { PunchEnv } from "../../punchboard/_shared";
 import {
   FLAGS_KEY,
   flagsJson,
   publicFlagsPayload,
   purgeFlagsCache,
   readFlags,
-  type FlagsEnv,
 } from "../_shared";
 
 type PagesContext = {
   request: Request;
-  env: FlagsEnv;
+  env: PunchEnv;
 };
 
 function authedJson(request: Request, body: unknown, status = 200) {
@@ -24,6 +25,13 @@ function authedJson(request: Request, body: unknown, status = 200) {
     "Access-Control-Allow-Credentials": "true",
     "Cache-Control": "no-store",
   });
+}
+
+function withCookies(request: Request, body: unknown, cookies: string[]) {
+  const res = authedJson(request, body);
+  const headers = new Headers(res.headers);
+  for (const line of cookies) headers.append("Set-Cookie", line);
+  return new Response(res.body, { status: 200, headers });
 }
 
 export async function onRequestOptions(context: PagesContext) {
@@ -35,7 +43,7 @@ export async function onRequestGet(context: PagesContext) {
   if (!secret) {
     return authedJson(context.request, { error: "admin_unconfigured", ready: false }, 503);
   }
-  if (!(await isAuthed(context.request, secret))) {
+  if (!(await isPunchAuthed(context.request, context.env, secret, MANAGE_SCOPE))) {
     return authedJson(context.request, { error: "unauthorized", ok: false }, 401);
   }
   const { flags, ready } = await readFlags(context.env);
@@ -52,6 +60,7 @@ export async function onRequestPost(context: PagesContext) {
   let payload: {
     action?: string;
     password?: string;
+    code?: string;
     joinFab?: boolean;
     joinTape?: boolean;
     joinSpin?: boolean;
@@ -65,26 +74,38 @@ export async function onRequestPost(context: PagesContext) {
   }
 
   const action = payload.action;
+  if (!originAllowed(request)) {
+    return authedJson(request, { error: "forbidden" }, 403);
+  }
+  if (action === "challenge") {
+    const started = await startOtpChallenge(
+      request,
+      env,
+      secret,
+      String(payload.password ?? ""),
+      MANAGE_SCOPE,
+    );
+    if (!started.ok) return authedJson(request, { error: started.error }, started.status);
+    return withCookies(request, { ok: true, sent: true }, started.cookies);
+  }
   if (action === "login") {
-    const password = String(payload.password ?? "");
-    if (password.length !== secret.length || !timingSafeEqual(password, secret)) {
-      return authedJson(request, { error: "bad_password" }, 401);
-    }
-    const token = await hmacHex(secret, ADMIN_TOKEN_MSG);
-    const res = authedJson(request, { ok: true });
-    const headers = new Headers(res.headers);
-    headers.append("Set-Cookie", cookieHeader(request, token, 60 * 60 * 24 * 14));
-    return new Response(res.body, { status: 200, headers });
+    const finished = await completeOtpLogin(
+      request,
+      env,
+      secret,
+      String(payload.password ?? ""),
+      String(payload.code ?? ""),
+      MANAGE_SCOPE,
+    );
+    if (!finished.ok) return authedJson(request, { error: finished.error }, finished.status);
+    return withCookies(request, { ok: true }, finished.cookies);
   }
-
   if (action === "logout") {
-    const res = authedJson(request, { ok: true });
-    const headers = new Headers(res.headers);
-    headers.append("Set-Cookie", cookieHeader(request, "", 0));
-    return new Response(res.body, { status: 200, headers });
+    const done = await destroySession(request, env, MANAGE_SCOPE);
+    return withCookies(request, { ok: true }, done.cookies);
   }
 
-  if (!(await isAuthed(request, secret))) {
+  if (!(await isPunchAuthed(request, env, secret, MANAGE_SCOPE))) {
     return authedJson(request, { error: "unauthorized" }, 401);
   }
   if (!env.CHUMEI_VOTES) {

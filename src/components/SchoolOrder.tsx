@@ -58,6 +58,8 @@ function toJiaoqing(text: string) {
   return next.replaceAll("清交／交清", "交清／清交").replaceAll("清交", "交清");
 }
 
+type OrderedText = Text & { __chumeiOriginal?: string; __chumeiApplied?: string };
+
 function applySchoolOrder(order: SchoolOrder) {
   const root = document.body;
   if (!root) return;
@@ -78,14 +80,14 @@ function applySchoolOrder(order: SchoolOrder) {
   const nodes: Text[] = [];
   while (walker.nextNode()) nodes.push(walker.currentNode as Text);
 
-  for (const node of nodes) {
-    const original =
-      (node as Text & { __chumeiOriginal?: string }).__chumeiOriginal ??
-      node.textContent ??
-      "";
-    (node as Text & { __chumeiOriginal?: string }).__chumeiOriginal = original;
-    node.textContent =
-      order === "jiaoqing" ? toJiaoqing(original) : original;
+  for (const node of nodes as OrderedText[]) {
+    const current = node.textContent ?? "";
+    // Text we did not write ourselves came from React, so it is the new original.
+    if (node.__chumeiApplied !== current) node.__chumeiOriginal = current;
+    const original = node.__chumeiOriginal ?? current;
+    const next = order === "jiaoqing" ? toJiaoqing(original) : original;
+    if (next !== current) node.textContent = next;
+    node.__chumeiApplied = next;
   }
 }
 
